@@ -9,6 +9,8 @@ return {
     "menu/drawing",
     "menu/split",
     "menu/stances",
+    "updates/client",
+    "updates/menu",
     "menu/dependencies",
 
     "core/state",

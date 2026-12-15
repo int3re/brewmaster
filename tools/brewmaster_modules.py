@@ -10,6 +10,14 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "scripts" if (ROOT / "scripts/brewmaster.lua").is_file() else ROOT
 ENTRY = BASE / "brewmaster.lua"
 SOURCE = BASE / "brewmaster"
+BOOT = {"main", "core/catalog", "updates/release", "updates/sha256"}
+
+
+def version(modules):
+    match = re.search(r'\bversion = "([1-9]\d{0,2}\.(?:0|[1-9]\d{0,2}))"', modules["main"])
+    if not match:
+        raise ValueError("Expected major.minor in main.lua")
+    return match[1]
 
 
 def collect():
@@ -23,19 +31,20 @@ def collect():
             raise ValueError(f"Explicit _ENV is not supported by Umbrella: {name}")
         modules[name] = code
 
-    if not ENTRY.is_file() or not {"main", "core/catalog"} <= modules.keys():
-        raise ValueError("Missing entry point, main or core/catalog")
+    if not ENTRY.is_file() or not BOOT <= modules.keys():
+        raise ValueError(f"Check launcher and bootstrap modules: {sorted(BOOT - modules.keys())}")
+    version(modules)
     if 'require("brewmaster." .. path)' not in ENTRY.read_text(encoding="utf-8"):
         raise ValueError("Expected the modular launcher in brewmaster.lua")
     catalog = modules["core/catalog"]
     order = re.findall(r'^\s*"([^"]+)",', catalog, re.M)
-    expected = modules.keys() - {"main", "core/catalog"}
+    expected = modules.keys() - BOOT
     if set(order) != expected or len(order) != len(expected):
         raise ValueError(f"Check catalog for duplicates, missing {sorted(set(order) - expected)}, "
                          f"unlisted {sorted(expected - set(order))}")
 
     # Factories capture their imports in locals. A dependency must be ready at startup.
-    available = {"script", "version"}
+    available = {"script", "version", "updates", "release"}
     for name in order:
         code = modules[name]
         if not code.startswith("return function(ctx)"):
@@ -52,7 +61,7 @@ def collect():
 
 
 def bundle(modules):
-    lines = ["-- Brewmaster for Umbrella. Generated from brewmaster/ by tools/brewmaster_modules.py.",
+    lines = [f"-- Brewmaster for Umbrella v{version(modules)}",
              "local factories = {}"]
     for name, code in modules.items():
         lines.append(f'factories["{name}"] = function()\n{code.rstrip()}\nend')
@@ -71,21 +80,27 @@ def archive(modules):
     return stream.getvalue()
 
 
+def manifest(modules):
+    data = bundle(modules)
+    return f"{version(modules)} {len(data)} {hashlib.sha256(data).hexdigest()}\n".encode("ascii")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["check", "build", "zip"])
+    parser.add_argument("command", choices=["check", "build", "zip", "manifest"])
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     modules = collect()
     if args.command == "check":
         print(f"OK: {len(modules)} modules")
         return
-    zipped = args.command == "zip"
-    suffix = ".zip" if zipped else ".lua"
-    dest = (args.output or ROOT / "dist" / ("brewmaster" + suffix)).resolve()
+    filename, render = {"build": ("brewmaster.lua", bundle), "zip": ("brewmaster.zip", archive),
+                        "manifest": ("latest.txt", manifest)}[args.command]
+    suffix = Path(filename).suffix
+    dest = (args.output or ROOT / "dist" / filename).resolve()
     if dest == ENTRY.resolve() or SOURCE.resolve() in dest.parents or dest.suffix.lower() != suffix:
         parser.error(f"Choose a {suffix} output outside the working modules and entry point")
-    data = archive(modules) if zipped else bundle(modules)
+    data = render(modules)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
     print(f"{dest} | {len(modules)} modules | {len(data)} bytes | SHA256 {hashlib.sha256(data).hexdigest()}")

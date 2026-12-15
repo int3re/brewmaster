@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="#start">Установка</a> &nbsp;·&nbsp;
+  <a href="#updates">Обновления</a> &nbsp;·&nbsp;
   <a href="#split">Панды</a> &nbsp;·&nbsp;
   <a href="#guide">Все настройки</a> &nbsp;·&nbsp;
   <a href="#build">Сборка</a> &nbsp;·&nbsp;
@@ -24,7 +25,7 @@
 
 ## Быстрый старт
 
-1. Скачай [**brewmaster.lua**](https://github.com/int3re/brewmaster/releases/latest/download/brewmaster.lua) и положи в папку `scripts` внутри Umbrella. При обновлении замени старый файл.
+1. Скачай [**brewmaster.lua**](https://github.com/int3re/brewmaster/releases/latest/download/brewmaster.lua) и положи в папку `scripts` внутри Umbrella. Если в меню ещё нет «Обновлений», один раз замени старый файл и перезагрузи Lua.
 2. Открой `General → Main → Brewmaster → Main Settings`. Проверь «Включено» и назначь **клавишу комбо**.
 3. Наведи курсор на врага и зажми клавишу. Чтобы сменить цель, отпусти её и зажми снова на другом герое.
 
@@ -32,6 +33,22 @@
 
 > [!IMPORTANT]
 > **Хочешь нажимать ульт только сам?** Оставь Primal Split выключенным в «Порядке комбо». В «Авто-использовании» отключи «Аварийный Primal Split» и «Primal Split ради сбития TP». После ручного ульта панды по-прежнему будут слушаться клавиши комбо.
+
+<a name="updates"></a>
+
+## Обновления
+
+Открой **Brewmaster → Main Settings → Обновления**. В строке статуса видны запущенная версия и результат проверки. Настройки одинаковы для обеих сборок.
+
+| Что нужно | Что сделать |
+| --- | --- |
+| Получать обновления автоматически | Оставь оба переключателя включёнными. Первая проверка пройдёт через 6 секунд после запуска, следующие — раз в час. |
+| Выбирать момент установки | Отключи «Автообновление». Нажми «Проверить», затем «Установить», если доступен новый релиз. |
+| Запустить свою копию из `scripts` | Выключи «Использовать версии int3re» и перезагрузи Lua. Это удобно, если редактируешь модули. |
+
+**Установка перезагружает все Lua-скрипты Umbrella.** Во время матча Brewmaster ждёт выхода в меню. Если GitHub недоступен, текущая сборка продолжает работать. Следующая автоматическая попытка пройдёт через 10 минут.
+
+Скрипт сверяет размер и SHA-256 файла из [GitHub Releases](https://github.com/int3re/brewmaster/releases/latest) с [latest.txt](./latest.txt) и сохраняет сборку отдельно в `assets/data`. Файлы в `scripts` остаются на месте. При ошибке запуска загрузчик пробует предыдущую сборку, затем локальную. Повторить установку проблемного релиза можно вручную.
 
 <a name="split"></a>
 
@@ -335,7 +352,7 @@
 
 [Загрузчик](./brewmaster.lua) → [Инициализация](./brewmaster/main.lua) → [Порядок модулей](./brewmaster/core/catalog.lua)
 
-[Ядро](./brewmaster/core/) · [Герой](./brewmaster/hero/) · [Панды](./brewmaster/brewlings/) · [Меню](./brewmaster/menu/) · [Интерфейс](./brewmaster/hud/)
+[Ядро](./brewmaster/core/) · [Герой](./brewmaster/hero/) · [Панды](./brewmaster/brewlings/) · [Меню](./brewmaster/menu/) · [Интерфейс](./brewmaster/hud/) · [Обновления](./brewmaster/updates/)
 
 Запусти нужную команду из корня репозитория. Для [сборщика](./tools/brewmaster_modules.py) достаточно Python 3 со стандартной библиотекой.
 
@@ -343,7 +360,10 @@
 python tools/brewmaster_modules.py check   # Проверить состав и порядок модулей
 python tools/brewmaster_modules.py build   # Собрать dist/brewmaster.lua
 python tools/brewmaster_modules.py zip     # Собрать dist/brewmaster.zip
+python tools/brewmaster_modules.py manifest  # Создать dist/latest.txt для собранного Lua
 ```
+
+Для [теста обновлений](./tests/brewmaster_updates.lua) выполни `lua tests/brewmaster_updates.lua` после `build` и `manifest`. Нужен Lua 5.4. Тест использует локальную сборку и имитирует ответы GitHub.
 
 ## Обратная связь
 
