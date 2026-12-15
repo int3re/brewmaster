@@ -1,4 +1,4 @@
--- Lua 5.4. Сначала собрать build и manifest. Сеть и каталог Umbrella не используются.
+-- Lua 5.4. Сначала собрать zip и manifest. Сеть и каталог Umbrella не используются.
 local root = debug.getinfo(1, "S").source:match("^@(.*[/\\])tests[/\\]") or "./"
 local function read(name)
     local f = assert(io.open(root .. name, "rb"))
@@ -6,16 +6,17 @@ local function read(name)
     f:close()
     return data
 end
-local launcher = io.open(root .. "scripts/brewmaster.lua", "rb")
+local launcher = io.open(root .. "scripts/brew_loader.lua", "rb")
 local prefix = launcher and "scripts/brewmaster/updates/" or "brewmaster/updates/"
 if launcher then launcher:close() end
 local sha = dofile(root .. prefix .. "sha256.lua")
 local store = dofile(root .. prefix .. "release.lua")
 local updater = dofile(root .. prefix .. "client.lua")
-local bundle, pointer = read("dist/brewmaster.lua"), read("dist/latest.txt")
+local unpack_zip = dofile(root .. prefix .. "archive.lua")
+local bundle, pointer = read("dist/brewmaster.zip"), read("dist/latest-zip.txt")
 assert(sha("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
 assert(sha("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-local base = store("1.9", sha)
+local base = store("1.9", sha, unpack_zip)
 local current = assert(base.parse(pointer))
 assert(current.size == #bundle and current.hash == sha(bundle))
 assert(base.newer({version = "1.10"}) and not base.newer({version = "1.8"}))
@@ -26,11 +27,17 @@ for _, value in ipairs({"1.9.9", "2.01", "0.1", "1.2345", "../2.1", "2.1\n2.2"})
 end
 for _, value in ipairs({"", pointer .. "x", "2.0 0 " .. current.hash, "2.0 5000000 " .. current.hash,
     "2.0 10 xx", "2.0 10 " .. current.hash .. " https://example.com"}) do assert(not base.parse(value)) end
-print("Manifest and SHA-256 OK")
+local source = assert(unpack_zip(bundle, current.version), "ZIP format")
+assert(source.main and source["core/update"] and source["updates/archive"] and not source.brew_loader)
+assert(not unpack_zip(bundle, "0.0") and not unpack_zip(bundle:sub(1, -2), current.version))
+assert(not unpack_zip(bundle:gsub("scripts/brewmaster/main%.lua", "scripts/brewmaster/../x.lua"), current.version))
+assert(not unpack_zip(bundle:gsub("scripts/brewmaster/main%.lua", "scripts/brewmaster/MAIN.lua"), current.version))
+assert(not unpack_zip(bundle:sub(1, 8) .. "\8" .. bundle:sub(10), current.version))
+print("ZIP modules, rejected paths, manifest and SHA-256 OK")
 
 local clock, playing, requests, reloads, files, cfg, broken, tick, client, ui
-local latest = "https://raw.githubusercontent.com/int3re/brewmaster/main/latest.txt"
-local link = "https://github.com/int3re/brewmaster/releases/download/v" .. current.version .. "/brewmaster.lua"
+local latest = "https://raw.githubusercontent.com/int3re/brewmaster/main/latest-zip.txt"
+local link = "https://github.com/int3re/brewmaster/releases/download/v" .. current.version .. "/brewmaster.zip"
 local old_time, old_open = os.time, io.open
 os.time = function() return clock end
 Engine = {
@@ -53,7 +60,8 @@ HTTP = { Request = function(method, url, opts, callback)
 end }
 Log = { Write = function() end }
 io.open = function(path, mode)
-    assert(path:match("^T:\\test\\assets\\data\\brew_int3re_%d+_%d+_%x+%.lua$"), path)
+    assert(path:match("^T:\\test\\assets\\data\\brew_int3re_%d+_%d+_%x+__[a-z0-9_]+%.lua$")
+        or path:match("^T:\\test\\assets\\data\\brew_int3re_%d+_%d+_%x+%.zip$"), path)
     if mode == "rb" and not files[path] then return nil end
     if mode == "wb" and broken == "open" then return nil end
     return {
@@ -171,28 +179,35 @@ playing = false
 after(1)
 after(5000)
 assert(reloads == 1 and #requests == 0)
-local saved_path, saved_code = next(files)
-assert(saved_code:sub(-14) == "return import\n")
-local module = "assets.data." .. current.name
+local stem = "T:\\test\\assets\\data\\" .. current.name
+assert(files[stem .. ".zip"] == bundle)
+for key, data in pairs(source) do
+    assert(files[stem .. "__" .. key:gsub("/", "__") .. ".lua"] == data, key)
+end
+local saved_path = stem .. "__core__catalog.lua"
+local module = "assets.data." .. current.name .. "__main"
 local function callback() end
 package.preload[module] = function()
-    return function(name)
-        assert(name == "main")
-        return function(_, passed) assert(passed == ui) return {OnUpdate = callback} end
-    end
+    return function(_, passed) assert(passed == ui) return {OnUpdate = callback} end
 end
 assert(base.start(ui).OnUpdate == callback)
-local newer = store(current.version, sha)
-assert(not newer.start(ui))
+-- Для проверки отката имитируем второй выпуск с обработчиком, который падает при запуске.
 local broken_version = "999.999"
-local bad_bundle = "-- Brewmaster for Umbrella v" .. broken_version .. '\nerror("startup")\nreturn import("main")(import)\n'
+local function two_releases(data, version)
+    if version == broken_version and data == "broken" then return {main = "error('startup')"} end
+    return unpack_zip(data, version)
+end
+base = store("1.9", sha, two_releases)
+local newer = store(current.version, sha, two_releases)
+assert(not newer.start(ui))
+local bad_bundle = "broken"
 local bad = assert(base.parse(broken_version .. " " .. #bad_bundle .. " " .. sha(bad_bundle)))
 assert(newer.install(bad, bad_bundle))
 assert(cfg.previous == current.record and cfg.installed == bad.record)
-package.preload["assets.data." .. bad.name] = function() error("startup") end
+package.preload["assets.data." .. bad.name .. "__main"] = function() error("startup") end
 assert(base.start(ui).OnUpdate == callback)
 assert(cfg.installed == current.record and cfg.failed == bad.version)
-files[saved_path] = saved_code:sub(2)
+files[saved_path] = files[saved_path]:sub(2)
 assert(not base.start(ui) and cfg.installed == "" and cfg.failed == current.version)
 reset()
 cfg.failed = current.version

@@ -2,8 +2,8 @@
 return function(import, updates)
     ---@type UmbrellaScript
     local script = {}
-    local ctx = { script = script, version = "1.21" }
-    local release = import("updates/release")(ctx.version, import("updates/sha256"))
+    local ctx = { script = script, version = "1.22" }
+    local release = import("updates/release")(ctx.version, import("updates/sha256"), import("updates/archive"))
     -- Установленная сборка получает уже созданный переключатель и не выбирает версию повторно.
     if not updates then
         local group = Menu.Create("General", "Main", "Brewmaster", "Main Settings", "Updates")
@@ -18,6 +18,6 @@ return function(import, updates)
     for _, name in ipairs(import("core/catalog")) do
         import(name)(ctx)
     end
-    pcall(Log.Write, "[BREW] brewmaster.lua " .. ctx.version .. " loaded")
+    pcall(Log.Write, "[BREW] Brewmaster " .. ctx.version .. " loaded")
     return script
 end

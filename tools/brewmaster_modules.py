@@ -1,16 +1,16 @@
-"""Validate Brewmaster, bundle a standalone Lua file or zip the modular installation."""
+"""Validate Brewmaster or build the same modular ZIP for installation and updates."""
 import argparse
 import hashlib
 from io import BytesIO
 from pathlib import Path
 import re
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = ROOT / "scripts" if (ROOT / "scripts/brewmaster.lua").is_file() else ROOT
-ENTRY = BASE / "brewmaster.lua"
+BASE = ROOT / "scripts" if (ROOT / "scripts/brew_loader.lua").is_file() else ROOT
+ENTRY = BASE / "brew_loader.lua"
 SOURCE = BASE / "brewmaster"
-BOOT = {"main", "core/catalog", "updates/release", "updates/sha256"}
+BOOT = {"main", "core/catalog", "updates/release", "updates/sha256", "updates/archive"}
 
 
 def version(modules):
@@ -24,7 +24,8 @@ def collect():
     modules = {}
     for path in sorted(SOURCE.rglob("*.lua")):
         name = path.relative_to(SOURCE).with_suffix("").as_posix()
-        if not re.fullmatch(r"[a-z][a-z0-9_]*(?:/[a-z][a-z0-9_]*)*", name):
+        if (len(name) > 90 or "__" in name or "_/" in name or
+                not re.fullmatch(r"[a-z][a-z0-9_]*(?:/[a-z][a-z0-9_]*)*", name)):
             raise ValueError(f"Invalid module name: {name}")
         code = path.read_text(encoding="utf-8")
         if re.search(r"\b_ENV\b", code):
@@ -35,7 +36,9 @@ def collect():
         raise ValueError(f"Check launcher and bootstrap modules: {sorted(BOOT - modules.keys())}")
     version(modules)
     if 'require("brewmaster." .. path)' not in ENTRY.read_text(encoding="utf-8"):
-        raise ValueError("Expected the modular launcher in brewmaster.lua")
+        raise ValueError("Expected the modular launcher in brew_loader.lua")
+    if len(modules) > 255:
+        raise ValueError("Too many modules for the updater")
     catalog = modules["core/catalog"]
     order = re.findall(r'^\s*"([^"]+)",', catalog, re.M)
     expected = modules.keys() - BOOT
@@ -60,28 +63,22 @@ def collect():
     return modules
 
 
-def bundle(modules):
-    lines = [f"-- Brewmaster for Umbrella v{version(modules)}",
-             "local factories = {}"]
-    for name, code in modules.items():
-        lines.append(f'factories["{name}"] = function()\n{code.rstrip()}\nend')
-    lines.extend(["local function import(name)", "    return assert(factories[name], name)()",
-                  "end", 'return import("main")(import)', ""])
-    return "\n".join(lines).encode("utf-8")
-
-
 def archive(modules):
     stream = BytesIO()
     with ZipFile(stream, "w") as out:
         for path in [ENTRY, *(SOURCE / f"{name}.lua" for name in modules)]:
-            # Stable timestamps and paths relative to Umbrella's scripts directory.
-            info = ZipInfo(path.relative_to(BASE).as_posix(), (1980, 1, 1, 0, 0, 0))
-            out.writestr(info, path.read_bytes(), compress_type=ZIP_DEFLATED)
+            # The Lua reader accepts only our stored, regular files. Keep output platform-independent.
+            info = ZipInfo("scripts/" + path.relative_to(BASE).as_posix(), (1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            out.writestr(info, path.read_bytes(), compress_type=ZIP_STORED)
+    if stream.tell() > 4 * 1024 * 1024:
+        raise ValueError("Archive exceeds the updater's 4 MiB limit")
     return stream.getvalue()
 
 
 def manifest(modules):
-    data = bundle(modules)
+    data = archive(modules)
     return f"{version(modules)} {len(data)} {hashlib.sha256(data).hexdigest()}\n".encode("ascii")
 
 
@@ -94,8 +91,8 @@ def main():
     if args.command == "check":
         print(f"OK: {len(modules)} modules")
         return
-    filename, render = {"build": ("brewmaster.lua", bundle), "zip": ("brewmaster.zip", archive),
-                        "manifest": ("latest.txt", manifest)}[args.command]
+    filename, render = (("latest-zip.txt", manifest) if args.command == "manifest"
+                        else ("brewmaster.zip", archive))
     suffix = Path(filename).suffix
     dest = (args.output or ROOT / "dist" / filename).resolve()
     if dest == ENTRY.resolve() or SOURCE.resolve() in dest.parents or dest.suffix.lower() != suffix:

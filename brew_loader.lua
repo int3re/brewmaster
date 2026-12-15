@@ -1,4 +1,4 @@
--- Umbrella entry point. Keep the brewmaster directory next to this file.
+-- Umbrella loader. Install this file together with the whole brewmaster directory.
 local function import(name)
 	local path = name:gsub("/", ".")
 	return require("brewmaster." .. path)

@@ -1,6 +1,6 @@
 return function(ctx)
     local release, ui = ctx.release, ctx.updates
-    local latest = "https://raw.githubusercontent.com/int3re/brewmaster/main/latest.txt"
+    local latest = "https://raw.githubusercontent.com/int3re/brewmaster/main/latest-zip.txt"
     local download = "https://github.com/int3re/brewmaster/releases/download/v"
     local timeout = 12
     local client = { state = release.failed() ~= "" and "rollback" or "idle" }
@@ -63,7 +63,7 @@ return function(ctx)
         if not outside_match() then return defer(install) end
         local info = client.info
         status("loading")
-        fetch(download .. info.version .. "/brewmaster.lua", function(body)
+        fetch(download .. info.version .. "/brewmaster.zip", function(body)
             -- Если за время скачивания началась игра, скачиваем заново после выхода.
             if not outside_match() then return defer(install) end
             local ok, saved, reason = pcall(release.install, info, body)

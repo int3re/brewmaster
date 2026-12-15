@@ -7,9 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/int3re/brewmaster/releases/latest/download/brewmaster.lua"><img src="./docs/art/download.svg" alt="Скачать готовый brewmaster.lua" height="48"></a>
+  <a href="https://github.com/int3re/brewmaster/releases/latest/download/brewmaster.zip"><img src="./docs/art/download.svg" alt="Скачать установочный ZIP" height="48"></a>
   &nbsp;
-  <a href="https://github.com/int3re/brewmaster/releases/latest/download/brewmaster.zip"><img src="./docs/art/archive.svg" alt="Скачать загрузчик и модули в ZIP" height="48"></a>
+  <a href="./brewmaster/"><img src="./docs/art/archive.svg" alt="Открыть папку с модулями" height="48"></a>
 </p>
 
 <p align="center">
@@ -25,11 +25,24 @@
 
 ## Быстрый старт
 
-1. Скачай [**brewmaster.lua**](https://github.com/int3re/brewmaster/releases/latest/download/brewmaster.lua) и положи в папку `scripts` внутри Umbrella. Если в меню ещё нет «Обновлений», один раз замени старый файл и перезагрузи Lua.
-2. Открой `General → Main → Brewmaster → Main Settings`. Проверь «Включено» и назначь **клавишу комбо**.
-3. Наведи курсор на врага и зажми клавишу. Чтобы сменить цель, отпусти её и зажми снова на другом герое.
+1. Скачай [**brewmaster.zip**](https://github.com/int3re/brewmaster/releases/latest/download/brewmaster.zip) и распакуй в корень Umbrella. В архиве уже есть папка `scripts`.
+2. Убедись, что в `Umbrella/scripts` рядом лежат **`brew_loader.lua`** и папка [**`brewmaster/`**](./brewmaster/) со всеми модулями. Если раньше устанавливал скрипт одним файлом, перенеси старый `brewmaster.lua` за пределы `scripts`, чтобы избежать двойного запуска.
+3. В главном меню нажми **Reload ScriptSystem**. В `General → Main → Brewmaster → Main Settings` проверь «Включено» и назначь **клавишу комбо**.
+4. Наведи курсор на врага и зажми клавишу. Чтобы сменить цель, отпусти её и зажми снова на другом герое.
 
-Для работы с исходниками распакуй [**модульный ZIP**](https://github.com/int3re/brewmaster/releases/latest/download/brewmaster.zip) в `scripts` вместо установки одним файлом. Загрузчику из корня репозитория нужна соседняя папка `brewmaster/`.
+```text
+Umbrella/
+└── scripts/
+    ├── brew_loader.lua
+    └── brewmaster/
+        ├── main.lua
+        ├── core/
+        ├── hero/
+        ├── brewlings/
+        ├── menu/
+        ├── hud/
+        └── updates/
+```
 
 > [!IMPORTANT]
 > **Хочешь нажимать ульт только сам?** Оставь Primal Split выключенным в «Порядке комбо». В «Авто-использовании» отключи «Аварийный Primal Split» и «Primal Split ради сбития TP». После ручного ульта панды по-прежнему будут слушаться клавиши комбо.
@@ -38,7 +51,7 @@
 
 ## Обновления
 
-Открой **Brewmaster → Main Settings → Обновления**. В строке статуса видны запущенная версия и результат проверки. Настройки одинаковы для обеих сборок.
+Открой **Brewmaster → Main Settings → Обновления**. В строке статуса видны запущенная версия и результат проверки.
 
 | Что нужно | Что сделать |
 | --- | --- |
@@ -48,7 +61,7 @@
 
 **Установка перезагружает все Lua-скрипты Umbrella.** Во время матча Brewmaster ждёт выхода в меню. Если GitHub недоступен, текущая сборка продолжает работать. Следующая автоматическая попытка пройдёт через 10 минут.
 
-Скрипт сверяет размер и SHA-256 файла из [GitHub Releases](https://github.com/int3re/brewmaster/releases/latest) с [latest.txt](./latest.txt) и сохраняет сборку отдельно в `assets/data`. Файлы в `scripts` остаются на месте. При ошибке запуска загрузчик пробует предыдущую сборку, затем локальную. Повторить установку проблемного релиза можно вручную.
+Скрипт скачивает тот же ZIP из [GitHub Releases](https://github.com/int3re/brewmaster/releases/latest), сверяет его размер и SHA-256 с [данными релиза](./latest-zip.txt) и сохраняет модули в `assets/data`. Файлы в `scripts` остаются на месте. При ошибке запуска загрузчик пробует предыдущую сборку, затем локальную. Повторить установку проблемного релиза можно вручную.
 
 <a name="split"></a>
 
@@ -350,7 +363,7 @@
 
 ## Сборка из исходников
 
-[Загрузчик](./brewmaster.lua) → [Инициализация](./brewmaster/main.lua) → [Порядок модулей](./brewmaster/core/catalog.lua)
+[Загрузчик](./brew_loader.lua) → [Инициализация](./brewmaster/main.lua) → [Порядок модулей](./brewmaster/core/catalog.lua)
 
 [Ядро](./brewmaster/core/) · [Герой](./brewmaster/hero/) · [Панды](./brewmaster/brewlings/) · [Меню](./brewmaster/menu/) · [Интерфейс](./brewmaster/hud/) · [Обновления](./brewmaster/updates/)
 
@@ -358,16 +371,15 @@
 
 ```sh
 python tools/brewmaster_modules.py check   # Проверить состав и порядок модулей
-python tools/brewmaster_modules.py build   # Собрать dist/brewmaster.lua
 python tools/brewmaster_modules.py zip     # Собрать dist/brewmaster.zip
-python tools/brewmaster_modules.py manifest  # Создать dist/latest.txt для собранного Lua
+python tools/brewmaster_modules.py manifest  # Создать dist/latest-zip.txt для ZIP
 ```
 
-Для [теста обновлений](./tests/brewmaster_updates.lua) выполни `lua tests/brewmaster_updates.lua` после `build` и `manifest`. Нужен Lua 5.4. Тест использует локальную сборку и имитирует ответы GitHub.
+Для [теста обновлений](./tests/brewmaster_updates.lua) выполни `lua tests/brewmaster_updates.lua` после `zip` и `manifest`. Нужен Lua 5.4. Тест использует локальную сборку и имитирует ответы GitHub.
 
 ## Обратная связь
 
-Обе сборки прошли четыре сценария на макете API. В живом матче этот релиз пока не проверялся. Особенно интересны ситуации, когда Fire тянет не туда, Storm пропускает Войда в куполе или башня продолжает бить раненую панду.
+Сборка прошла четыре сценария на макете API. В живом матче этот релиз пока не проверялся. Особенно интересны ситуации, когда Fire тянет не туда, Storm пропускает Войда в куполе или башня продолжает бить раненую панду.
 
 [**Сообщить об ошибке**](https://github.com/int3re/brewmaster/issues/new) · Укажи ID матча, таймкод и что сделали панды. Если съехали метки, приложи скриншот игровой панели.
 

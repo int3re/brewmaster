@@ -1,7 +1,5 @@
--- Формат latest.txt и единственная точка записи обновлений в assets/data.
+-- Формат latest-zip.txt и единственная точка записи обновлений в assets/data.
 local config = "brew_int3re"
-local entry = 'return import("main")(import)\n'
-local cached = "return import\n"
 
 local function number(v)
     local major, minor = v:match("^([1-9]%d?%d?)%.(%d%d?%d?)$")
@@ -27,10 +25,14 @@ local function put(key, value)
     return Config and Config.WriteString and pcall(Config.WriteString, config, key, value) and get(key) == value
 end
 
-local function path(release)
+local function folder()
     local root = Engine.GetCheatDirectory()
     assert(type(root) == "string" and #root > 0)
-    return root:gsub("[\\/]$", "") .. "\\assets\\data\\" .. release.name .. ".lua"
+    return root:gsub("[\\/]$", "") .. "\\assets\\data\\"
+end
+
+local function module_name(info, key)
+    return info.name .. "__" .. key:gsub("/", "__")
 end
 
 local function read(file)
@@ -41,7 +43,16 @@ local function read(file)
     if ok and closed then return data end
 end
 
-return function(version, sha256)
+local function save(file, code)
+    if read(file) == code then return true end
+    local f = io.open(file, "wb")
+    if not f then return false end
+    local ok, written = pcall(f.write, f, code)
+    local closed = f:close()
+    return ok and written and closed and read(file) == code
+end
+
+return function(version, sha256, unpack_zip)
     local release = { parse = parse }
     local current = number(version)
 
@@ -57,17 +68,23 @@ return function(version, sha256)
         return get("failed") or ""
     end
 
-    local function valid(info, body)
-        local header = "-- Brewmaster for Umbrella v" .. info.version .. "\n"
-        return type(body) == "string" and #body == info.size and body:sub(1, #header) == header
-            and body:sub(-#entry) == entry and sha256(body) == info.hash
+    local function verified(info, body)
+        if type(body) ~= "string" or #body ~= info.size or sha256(body) ~= info.hash then return end
+        return unpack_zip(body, info.version)
     end
 
-    -- require кэширует только функцию импорта. При каждом старте создаём свежее состояние.
+    -- Сверяем все модули с архивом до первого require. Загружаем файлы только одного релиза.
     local function launch(info, updates)
-        local code = read(path(info))
-        if not code or code:sub(-#cached) ~= cached or not valid(info, code:sub(1, -#cached - 1) .. entry) then return end
-        local import = require("assets.data." .. info.name)
+        local dir = folder()
+        local modules = verified(info, read(dir .. info.name .. ".zip"))
+        if not modules then return end
+        for key, code in pairs(modules) do
+            if read(dir .. module_name(info, key) .. ".lua") ~= code then return end
+        end
+        local function import(key)
+            assert(modules[key], key)
+            return require("assets.data." .. module_name(info, key))
+        end
         return import("main")(import, updates)
     end
 
@@ -95,20 +112,17 @@ return function(version, sha256)
 
     -- Действующие файлы остаются на месте. Указатель меняется только после чтения записанной копии.
     function release.install(info, body)
-        if not release.newer(info) or not valid(info, body) then return false, "invalid" end
+        local modules = release.newer(info) and verified(info, body)
+        if not modules then return false, "invalid" end
         local old = get("installed")
         if not old then return false, "config" end
         local last = parse(old)
         if release.newer(last) then return false, "restart" end
-        local file = path(info)
-        local code = body:sub(1, -#entry - 1) .. cached
-        if read(file) ~= code then
-            local f = io.open(file, "wb")
-            if not f then return false, "write" end
-            local ok, written = pcall(f.write, f, code)
-            local closed = f:close()
-            if not ok or not written or not closed or read(file) ~= code then return false, "write" end
+        local dir = folder()
+        for key, code in pairs(modules) do
+            if not save(dir .. module_name(info, key) .. ".lua", code) then return false, "write" end
         end
+        if not save(dir .. info.name .. ".zip", body) then return false, "write" end
         local prior = last and last.version == version and old or ""
         if not put("previous", prior) or not put("failed", "") or not put("installed", info.record) then
             return false, "config"
