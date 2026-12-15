@@ -1,0 +1,71 @@
+return function(ctx)
+    local ITEMS, TEAM_ITEMS, OPTS, L = ctx.ITEMS, ctx.TEAM_ITEMS, ctx.OPTS, ctx.L
+    local item_icon, FA, icon, icon_list = ctx.item_icon, ctx.FA, ctx.icon, ctx.icon_list
+    local gear, row, G, ui = ctx.gear, ctx.row, ctx.G, ctx.ui
+    local combo = ctx.combo
+
+    -- Элементы списков с картинками: { подпись (она же id), путь картинки, включён по умолчанию }
+    local item_entries, neutral_entries, breaker_entries = {}, {}, {}
+    -- Чем можно сбивать Linken's Sphere: любой направленный предмет из ITEMS; по умолчанию — недорогие по кулдауну
+    local BREAKERS_DEFAULT = { ["Urn of Shadows"] = true, ["Spirit Vessel"] = true, ["Diffusal Blade"] = true, ["Disperser"] = true, ["Dagon"] = true }
+    for _, def in ipairs(ITEMS) do
+        local image = item_icon(def.names[#def.names])
+        local list = def.neutral and neutral_entries or item_entries
+        list[#list + 1] = { def.label, image, def.default }
+        if def.kind == "target" then
+            breaker_entries[#breaker_entries + 1] = { def.label, image, BREAKERS_DEFAULT[def.label] == true }
+        end
+    end
+
+    -- ===== группа «Items Settings» =====
+    local items_row = row(G.items, "Items Usage", "Использование предметов", item_icon("item_blink"))
+    local gear_items = gear(items_row, "Items Usage", "Использование предметов", FA.bars, G.items)
+    ui.items = L(icon_list(gear_items, "Items", item_entries), "Items", "Предметы")
+    ui.neutral = L(icon_list(gear_items, "Neutral items", neutral_entries), "Neutral items", "Нейтральные предметы",
+        "Used by the general rule: target in range - use. Their effects are not described in the game data.",
+        "Применяются по общему правилу: цель в дальности — применить. Что делает каждый, данные игры не описывают.")
+    ui.blink_min = L(gear_items:Slider("Blink if farther than", 300, 1200, 500, "%d"), "Blink if farther than", "Blink, если цель дальше")
+    ui.blink_gap = L(gear_items:Slider("Blink: distance to target", 0, 600, 120, "%d"), "Blink: distance to target", "Blink: расстояние до цели",
+        "How far from the target the hero lands after Blink.",
+        "На каком расстоянии от цели герой окажется после Blink.")
+
+    local team_row = row(G.items, "Support Settings", "Командные предметы", item_icon("item_mekansm"))
+    local gear_team = gear(team_row, "Support Settings", "Командные предметы", FA.bars, G.items)
+    ui.team_auto = L(gear_team:Switch("Use without combo key", false), "Use without combo key", "Применять без клавиши комбо",
+        "Off: team items are used only while the combo key is held.",
+        "Выключено: командные предметы применяются, только пока зажата клавиша комбо.")
+    ui.team = {}
+    for i, def in ipairs(TEAM_ITEMS) do
+        local name = def.label .. ": allies nearby"
+        ui.team[i] = icon(L(gear_team:Slider(name, 0, 5, def.default, "%d"), name, def.label .. ": союзников рядом",
+            "Allied heroes within the item radius, yourself included. 0 - do not use. An enemy hero must be near; healing items also need a wounded ally.",
+            "Союзных героев в радиусе предмета, считая себя. 0 — не использовать. Рядом должен быть вражеский герой; лечащим предметам нужен ещё и раненый союзник."),
+            item_icon(def.name))
+    end
+
+    local cond_row = row(G.items, "Items Conditions", "Условия предметов", FA.wrench)
+    local gear_cond = gear(cond_row, "Items Conditions", "Условия предметов", FA.bars, G.items)
+    ui.cond_invis = icon(L(gear_cond:Switch("Invisible: only attack", true), "Invisible: only attack", "В невидимости только атаковать",
+        "While the hero is invisible the combo casts nothing and only attacks, so the first hit comes out of invisibility.",
+        "Пока герой невидим, комбо ничего не применяет и только атакует — первый удар наносится из невидимости."), FA.eye)
+    ui.cond_satanic = icon(L(gear_cond:Slider("Satanic: HP below, %", 5, 100, 25, "%d"), "Satanic: HP below, %", "Satanic: HP ниже, %"), item_icon("item_satanic"))
+    ui.cond_bloodstone = icon(L(gear_cond:Slider("Bloodstone: HP below, %", 5, 100, 25, "%d"), "Bloodstone: HP below, %", "Bloodstone: HP ниже, %"),
+        item_icon("item_bloodstone"))
+    ui.cond_soul_ring = icon(L(gear_cond:Slider("Soul Ring: HP above, %", 0, 95, 30, "%d"), "Soul Ring: HP above, %", "Soul Ring: HP выше, %",
+        "Soul Ring costs health: it is used only above this HP and while Cinder Brew or Thunder Clap is available.",
+        "Soul Ring тратит здоровье: применяется только выше этого HP и пока доступен Cinder Brew или Thunder Clap."), item_icon("item_soul_ring"))
+    ui.cond_stun = L(icon_list(gear_cond, "Use on disabled target", {
+        { "Orchid", item_icon("item_orchid"), false },
+        { "Bloodthorn", item_icon("item_bloodthorn"), true },
+    }), "Use on disabled target", "Применять по оглушённой цели",
+        "Unchecked items wait until the stun or hex on the target ends.",
+        "Неотмеченные предметы ждут, пока с цели спадёт оглушение или хекс.")
+
+    ui.linkens_mode = icon(combo(G.items, "Linken's Sphere", OPTS.linkens, 2, "Linken's Sphere",
+        "What to do when the target is protected by Linken's Sphere. Break it first: spend an item from the list below, then use the disables.",
+        "Что делать, если цель под Linken's Sphere. Сначала сбить: потратить предмет из списка ниже, затем применять дизейблы."), item_icon("item_sphere"))
+    local gear_linkens = gear(ui.linkens_mode, "Linkbreaker Items", "Сбитие Линки", FA.bars)
+    ui.linkens_breakers = L(icon_list(gear_linkens, "Linken's breakers", breaker_entries), "Linken's breakers", "Чем сбивать Linken's",
+        "Targeted items that may be spent on breaking Linken's Sphere. The item must also be enabled in Items.",
+        "Направленные предметы, которые можно потратить на снятие Linken's Sphere. Предмет должен быть включён и в списке «Предметы».")
+end

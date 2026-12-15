@@ -1,0 +1,53 @@
+return {
+    -- Порядок важен. Каждый модуль получает только уже созданные зависимости.
+    "core/data",
+    "menu/language",
+    "menu/widgets",
+    "menu/main",
+    "menu/auto",
+    "menu/items",
+    "menu/drawing",
+    "menu/split",
+    "menu/stances",
+    "menu/dependencies",
+
+    "core/state",
+    "core/actions",
+    "core/toggles",
+    "core/targets",
+
+    "hero/items",
+    "hero/clap",
+    "hero/order",
+    "hero/hit_run",
+    "hero/combo",
+    "hero/split",
+
+    "brewlings/shared",
+    "brewlings/interrupts",
+    "brewlings/fire_pull",
+    "brewlings/linkens",
+    "brewlings/coil",
+    "brewlings/chrono",
+    "brewlings/rescue",
+    "brewlings/dispel",
+    -- Расчёт времени для ульта использует правила прерывания ТП и Linken's Sphere.
+    "hero/teleport",
+    "brewlings/direction",
+    "brewlings/reactions",
+    "brewlings/micro",
+    "brewlings/combat",
+    "brewlings/escape",
+    "brewlings/keys",
+
+    "hero/stances",
+    "core/update",
+    "core/events",
+
+    "hud/drawing",
+    "hud/orders",
+    "hud/abilities",
+    "hud/marks",
+    "hud/inventory",
+    "hud/events",
+}
