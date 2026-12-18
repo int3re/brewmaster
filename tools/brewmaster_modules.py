@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "scripts" if (ROOT / "scripts/brew_loader.lua").is_file() else ROOT
 ENTRY = BASE / "brew_loader.lua"
 SOURCE = BASE / "brewmaster"
-BOOT = {"main", "core/catalog", "updates/release", "updates/sha256", "updates/archive"}
+BOOT = {"main", "core/catalog", "menu/profile", "updates/release", "updates/sha256", "updates/archive"}
 
 
 def version(modules):
@@ -47,7 +47,7 @@ def collect():
                          f"unlisted {sorted(expected - set(order))}")
 
     # Factories capture their imports in locals. A dependency must be ready at startup.
-    available = {"script", "version", "updates", "release"}
+    available = {"script", "version", "updates", "release", "profile"}
     for name in order:
         code = modules[name]
         if not code.startswith("return function(ctx)"):

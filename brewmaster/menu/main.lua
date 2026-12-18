@@ -4,12 +4,22 @@ return function(ctx)
     local L, spell_icon, item_icon, FA = ctx.L, ctx.spell_icon, ctx.item_icon, ctx.FA
     local icon, icon_list, gear, row = ctx.icon, ctx.icon_list, ctx.gear, ctx.row
 
-    local g_hero = Menu.Create("General", "Main", "Brewmaster", "Main Settings", "Hero Settings")
+    local g_hero = ctx.profile.group("Hero Settings")
     local tab_main = g_hero:Parent()                      -- CThirdTab
     local second_tab = tab_main:Parent()                  -- CSecondTab
     local tab_split = second_tab:Create("Primal Split")
     local tab_stance = second_tab:Create("Drunken Brawler")
-    icon(second_tab, "panorama/images/heroes/icons/npc_dota_hero_brewmaster_png.vtex_c")   -- путь по образцу из cmenugroup.md
+    if ctx.profile.legacy then
+        ctx.profile.hide(tab_main)
+        ctx.profile.hide(tab_split)
+        ctx.profile.hide(tab_stance)
+    else
+        -- Только наша вкладка. Встроенный пункт Brewmaster принадлежит Umbrella.
+        local ok, id = pcall(Engine.GetHeroIDByName, ctx.HERO_NAME)
+        if not ok or type(id) ~= "number" or id <= 0 then id = 78 end
+        pcall(function() second_tab:LinkHero(id, Enum.Attributes.DOTA_ATTRIBUTE_ALL) end)
+        icon(second_tab, "panorama/images/heroes/icons/npc_dota_hero_brewmaster_png.vtex_c")
+    end
     icon(tab_main, FA.gear)
     icon(tab_split, spell_icon(AB.split))
     icon(tab_stance, spell_icon(AB.brawler))
@@ -28,6 +38,10 @@ return function(ctx)
     G.stance = tab_stance:Create("Auto Drunken Brawler", Enum.GroupSide.Left)
     G.react = tab_stance:Create("Enemy Ability", Enum.GroupSide.Right)
     G.duel = tab_stance:Create("Duel", Enum.GroupSide.Right)
+    if ctx.profile.legacy then
+        ctx.profile.hide_group(g_hero)
+        for _, parent in pairs(G) do ctx.profile.hide_group(parent) end
+    end
 
     L(g_hero, "Hero Settings", "Настройки героя")
     L(G.auto, "Auto Usage", "Авто-использование")
@@ -55,6 +69,7 @@ return function(ctx)
     -- Язык создаётся раньше остальных: списки сразу строятся на нужном языке.
     ui.lang = icon(L(gear_general:Combo("Language", { "Auto", "English", "Русский" }, 0), "Language", "Язык",
         "Auto follows the cheat interface language.", "Auto — язык интерфейса чита."), FA.language)
+    if ctx.profile.old then ctx.profile.copy(ctx.profile.old.ui.lang, ui.lang) end
 
     ---Язык по настройке; Auto — язык интерфейса чита, затем язык игры.
     ---@return "en"|"ru"

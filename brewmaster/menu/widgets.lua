@@ -58,8 +58,16 @@ return function(ctx)
     ---@param entries {[1]: string, [2]: string, [3]: boolean}[]
     ---@return CMenuMultiSelect|CMenuMultiComboBox
     local function icon_list(parent, name, entries)
+        local profile = ctx.profile
+        local previous = profile.old and profile.old.profile.lists[name]
+        if previous then entries = profile.ordered(previous, entries) end
         local ok, widget = pcall(function() return parent:MultiSelect(name, entries, true) end)
         if ok and widget then
+            profile.lists[name] = widget
+            if previous then
+                -- Сохраняем также последовательность после перетаскивания.
+                pcall(function() widget:Update(entries, true, true) end)
+            end
             local tips = {}
             for _, entry in ipairs(entries) do tips[entry[1]] = entry[1] end
             pcall(function() widget:UpdateToolTips(tips) end)       -- при наведении — название элемента
@@ -70,7 +78,9 @@ return function(ctx)
             labels[i] = entry[1]
             if entry[3] then enabled[#enabled + 1] = entry[1] end
         end
-        return parent:MultiCombo(name, labels, enabled)
+        local fallback = parent:MultiCombo(name, labels, enabled)
+        profile.lists[name] = fallback
+        return fallback
     end
 
     -- Шестерёнки и строки-заголовки: в таблицу ui они не попадают, а гасить при выключенном скрипте их тоже нужно.

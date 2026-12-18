@@ -3,6 +3,7 @@ return function(ctx)
     local apply_language, menu_parts, G, ui = ctx.apply_language, ctx.menu_parts, ctx.G, ctx.ui
     local gear_general, resolve_language = ctx.gear_general, ctx.resolve_language
 
+    ctx.profile.restore(ui)
     apply_language(false)
 
     ui.lang:SetCallback(function()

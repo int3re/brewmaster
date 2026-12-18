@@ -8,7 +8,7 @@ return function(ctx)
         "Load the installed GitHub release. Turn this off and reload Lua to run the copy in scripts.",
         "Загружать установленный релиз с GitHub. Чтобы вернуться к копии в scripts, отключи и перезагрузи Lua.")
     local auto = "Auto-update"
-    ui.auto = L(find(auto) or group:Switch(auto, true), auto, "Автообновление",
+    ui.auto = L(ui.auto or find(auto) or group:Switch(auto, true), auto, "Автообновление",
         "Check int3re/brewmaster on startup and hourly. Installation reloads all Lua scripts outside a match.",
         "Проверять int3re/brewmaster при запуске и раз в час. После установки вне матча перезагружаются все Lua-скрипты.")
     local ok, label = pcall(function()
@@ -63,7 +63,10 @@ return function(ctx)
         end
     end
     ui.auto:SetCallback(client.changed, false)
-    ui.enabled:SetCallback(client.changed, false)
+    ui.enabled:SetCallback(function()
+        if ui.previous and ui.previous:Get() ~= ui.enabled:Get() then ui.previous:Set(ui.enabled:Get()) end
+        client.changed()
+    end, false)
     button:SetCallback(client.click, false)
     client.render()
 end
