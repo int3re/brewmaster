@@ -2,7 +2,7 @@
 return function(import, updates)
     ---@type UmbrellaScript
     local script = {}
-    local ctx = { script = script, version = "1.23" }
+    local ctx = { script = script, version = "1.24" }
     local release = import("updates/release")(ctx.version, import("updates/sha256"), import("updates/archive"))
     local delegated = updates ~= nil
     local profile = import("menu/profile")(import, updates)

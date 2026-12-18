@@ -126,7 +126,7 @@ local function run(bootstrap)
         if name == "menu/dependencies" then break end
     end
     profile.finish()
-    assert(nodes[new].id==78 and nodes[new].attr==3 and nodes[new].image:find("npc_dota_hero_brewmaster_png",1,true))
+    assert(nodes[new].id==nil and nodes[new].image:find("npc_dota_hero_brewmaster_png",1,true))
     assert(nodes[new..key] and nodes[new..main.."Auto-update"])
     if incoming then
         assert(incoming.group.visible == false and incoming.group.parent.visible == false)

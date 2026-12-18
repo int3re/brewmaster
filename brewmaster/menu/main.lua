@@ -14,10 +14,8 @@ return function(ctx)
         ctx.profile.hide(tab_split)
         ctx.profile.hide(tab_stance)
     else
-        -- Только наша вкладка. Встроенный пункт Brewmaster принадлежит Umbrella.
-        local ok, id = pcall(Engine.GetHeroIDByName, ctx.HERO_NAME)
-        if not ok or type(id) ~= "number" or id <= 0 then id = 78 end
-        pcall(function() second_tab:LinkHero(id, Enum.Attributes.DOTA_ATTRIBUTE_ALL) end)
+        -- К выбранному герою уже привязана встроенная вкладка. У Lua свой пункт
+        -- с той же картинкой и независимым от выбранного героя именем.
         icon(second_tab, "panorama/images/heroes/icons/npc_dota_hero_brewmaster_png.vtex_c")
     end
     icon(tab_main, FA.gear)
