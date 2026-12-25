@@ -32,6 +32,7 @@ return function(ctx)
         ---@param hero CHero
         ---@param t number
         function HR.attacking(hero, t)
+            if ui.st_timed:Get() then return end
             local cycle = attack_cycle(hero) or 0.0
             state.attacking_until = math.max(state.attacking_until, t + math.max(ui.st_attack_hold:Get(), cycle + 0.4))
         end
@@ -41,6 +42,10 @@ return function(ctx)
         ---@param hero CHero
         ---@param t number
         function HR.moving(hero, t)
+            if ui.st_timed:Get() then
+                state.stance_swing = nil
+                return
+            end
             state.attacking_until = math.min(state.attacking_until, t + (attack_cycle(hero) or 1.0) + 0.3)
         end
 
@@ -64,12 +69,58 @@ return function(ctx)
             return base * math.max(scale, 1.0), "data"
         end
 
+        ---Запас на доставку приказа. В демо сетевой канал может отсутствовать.
+        ---@return number
+        local function latency()
+            if NetChannel and NetChannel.GetAvgLatency then
+                local ok, value = pcall(NetChannel.GetAvgLatency)
+                if ok and type(value) == "number" and value > 0 then return math.min(value, 0.2) end
+            end
+            return 0
+        end
+
+        ---Начало отсчёта берём из реального замаха. Клик по далёкой цели лишь задаёт маршрут.
+        ---@param hero CHero
+        ---@param t number
+        ---@param castpoint number?
+        ---@param source string
+        local function time_stance(hero, t, castpoint, source)
+            if not ui.st_timed:Get() or not ui.st_enabled:Get() or state.split_active
+                or t < state.stance_manual_until or t < state.split_cast_until then return end
+            local cycle = attack_cycle(hero) or HR.rate
+            local old = state.stance_swing
+            -- На один удар приходят и событие, и смена активности, и IsAttacking.
+            -- Уточняем прогноз по событию, не сдвигая начало замаха вперёд.
+            if old and t - old.start < math.min(0.15, cycle * 0.5) then
+                if source ~= "event" or old.source == "event" or old.committed then return end
+                t = old.start
+            end
+            local base = NPC.GetAttackAnimPoint(hero)
+            if type(base) ~= "number" or base <= 0 or base > 2 then base = HR.point end
+            -- Для смены стойки нужна точка удара с учётом скорости. Hit & Run оставляет
+            -- собственную консервативную оценку, чтобы шаг не оборвал атаку.
+            local point = base * cycle / HR.rate
+            if type(castpoint) == "number" and castpoint >= 0.025 and castpoint <= math.min(1, cycle) then
+                point = castpoint
+            end
+            local tick = GlobalVars and GlobalVars.GetIntervalPerTick and GlobalVars.GetIntervalPerTick()
+            if type(tick) ~= "number" or tick < 0.005 or tick > 0.1 then tick = 1 / 30 end
+            local net = latency()
+            local lead = net + tick + ui.st_margin:Get() / 1000
+            if point <= net + 2 * tick then lead = point end
+            state.stance_swing = {
+                start = t, hit = t + point, lead = lead, finish = t + point + tick,
+                cycle_end = t + cycle + tick, tick = tick, source = source, committed = false,
+            }
+        end
+
         ---Начался новый замах героя.
         ---@param hero CHero
         ---@param t number
         ---@param castpoint any
         ---@param source string     "event" — событие анимации, "poll" — смена активности
         function HR.swing(hero, t, castpoint, source)
+            time_stance(hero, t, castpoint, source)
             local cycle = attack_cycle(hero)
             local point, from = hit_point(hero, cycle, castpoint)
             state.hr_start, state.hr_point, state.hr_moved = t, point, false
@@ -94,7 +145,12 @@ return function(ctx)
                 log_line(string.format("hero animation: activity=%s, castpoint=%s, rate=%s, sequence=%s, %.1f", tostring(act),
                     tostring(data.castpoint), tostring(data.playbackRate), tostring(data.sequenceName), t))
             end
-            if SWING[act] then HR.swing(hero, t, data.castpoint, "event") end
+            if SWING[act] then
+                HR.swing(hero, t, data.castpoint, "event")
+            elseif act == Enum.GameActivity.ACT_DOTA_RUN or act == Enum.GameActivity.ACT_DOTA_IDLE then
+                local swing = state.stance_swing
+                if swing and t < swing.hit then state.stance_swing = nil end
+            end
         end
 
         ---Опрос активности героя (каждый тик): запасной способ заметить замах, если событие анимации не пришло.
@@ -102,6 +158,24 @@ return function(ctx)
         ---@param t number
         function HR.poll(hero, t)
             local act = NPC.GetActivity(hero)
+            if ui.st_timed:Get() and ui.st_enabled:Get() then
+                local attacking = NPC.IsAttacking(hero)
+                local swing = state.stance_swing
+                if swing and t >= swing.cycle_end then
+                    state.stance_swing = nil
+                    -- Запасной вариант, если оба флага не сбросились между автоатаками.
+                    -- Восстанавливаем цикл только при одновременном подтверждении обоих.
+                    if attacking and SWING[act] and state.stance_swinging then
+                        time_stance(hero, math.max(t - swing.tick, swing.cycle_end - swing.tick), nil, "poll")
+                    end
+                elseif swing and swing.source ~= "event" and t < swing.hit and not attacking and not SWING[act] then
+                    state.stance_swing = nil
+                end
+                if attacking and not state.stance_swinging and not SWING[act] then
+                    time_stance(hero, t, nil, "flag")
+                end
+                state.stance_swinging = attacking
+            end
             if act == state.hr_act then return end
             state.hr_act = act
             -- событие анимации о том же замахе приходит раньше опроса; 0.15 с заведомо меньше цикла атаки
@@ -121,7 +195,7 @@ return function(ctx)
             NPC.MoveTo(hero, destination, false, false, false, false, ORDER_ID, true)
             state.hr_moved, state.hr_move_time, state.hr_move_pos = true, t, destination
             -- шаг между ударами — всё ещё бой: авто-стойка не должна решить, что герой «бежит и не бьёт»
-            state.attacking_until = math.max(state.attacking_until, t + hold)
+            if not ui.st_timed:Get() then state.attacking_until = math.max(state.attacking_until, t + hold) end
             order_done(t)
         end
 

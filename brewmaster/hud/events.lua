@@ -20,7 +20,10 @@ return function(ctx)
             guarded("cooldown_overlay", draw_cooldowns)
         end
         if state.escape_on then
-            draw_text_centered(text.escape, Vec2(Render.ScreenSize().x / 2, 170), 20, COLOR_TARGET)
+            local carrier = state.escape_carrier
+            local label = text.escape
+            if carrier and ui.esc_priority:Get() then label = label .. " · " .. carrier.kind:upper() end
+            draw_text_centered(label, Vec2(Render.ScreenSize().x / 2, 170), 20, COLOR_TARGET)
         end
         -- версия 1.8: кто отдал последний приказ
         if ui.ov_source:Get() then
@@ -118,11 +121,13 @@ return function(ctx)
     end
 
 
-    function script.OnGameEnd()
+    local function reset_match()
         reset_state()
         ring.cell_x, ring.cell_y, ring.radius = math.huge, math.huge, -1
         panel.list, panel.cells, panel.marks, panel.logged = nil, {}, {}, {}
         panel.lookup_frame, panel.layout_frame, panel.click_frame = -1000, -1000, -1000
         panel.inv, panel.inv_lookup, panel.item_frame, panel.item_cells, panel.src_cache = nil, -1000, -1000, {}, {}
     end
+
+    ctx.reset_match = reset_match
 end

@@ -44,17 +44,19 @@ return function(ctx)
         end
         local t = GameRules.GetGameTime()
         state.other_order, state.other_id, state.other_ability, state.other_time = order, id, ability, t
-        -- Версия 1.18. Авто-стойка узнаёт об атаке по самому приказу (игрока, Last Hit Helper и других скриптов), а не
-        -- по началу замаха: к замаху стойка уже стоит. Сюда доходят приказы герою, приказы без юнита (их считаем
-        -- приказами герою) и приказы своим брюлингам — чужие юниты отсечены выше.
         local UO = Enum.UnitOrder
-        if order == UO.DOTA_UNIT_ORDER_ATTACK_TARGET or order == UO.DOTA_UNIT_ORDER_ATTACK_MOVE then
-            HR.attacking(hero, t)
-        elseif id == "" and (order == UO.DOTA_UNIT_ORDER_MOVE_TO_POSITION or order == UO.DOTA_UNIT_ORDER_MOVE_TO_TARGET) then
-            HR.moving(hero, t)
-        elseif order == UO.DOTA_UNIT_ORDER_CAST_NO_TARGET and ability == AB.brawler then
+        if not data.queue and (not npc or npc == hero) then
+            if order == UO.DOTA_UNIT_ORDER_ATTACK_TARGET or order == UO.DOTA_UNIT_ORDER_ATTACK_MOVE then
+                HR.attacking(hero, t) -- только для старого режима
+            elseif order == UO.DOTA_UNIT_ORDER_STOP or order == UO.DOTA_UNIT_ORDER_HOLD_POSITION
+                or (id == "" and (order == UO.DOTA_UNIT_ORDER_MOVE_TO_POSITION or order == UO.DOTA_UNIT_ORDER_MOVE_TO_TARGET)) then
+                HR.moving(hero, t)
+            end
+        end
+        if order == UO.DOTA_UNIT_ORDER_CAST_NO_TARGET and ability == AB.brawler then
             -- стойку нажали не мы (свои нажатия идут без колбэка): пауза авто-стойки, незаконченные проверки — в сброс
             state.stance_manual_until = t + ui.st_manual_pause:Get()
+            state.stance_swing, state.stance_expected = nil, nil
             state.stance_from, state.stance_burst, state.stance_owed = nil, nil, nil
         end
         -- Primal Split нажат вручную: брюлингов ищем чаще, как после своего каста
@@ -93,7 +95,8 @@ return function(ctx)
     ---пробрасываем (событие приходит на каждую анимацию каждого юнита) — пишем в журнал и отключаем только Hit & Run.
     function script.OnUnitAnimation(data)
         local hero = state.hero
-        if not hero or type(data) ~= "table" or state.broken.hit_run or not ui.hr_enabled:Get() then return end
+        if not hero or type(data) ~= "table" or state.broken.hit_run or state.split_active then return end
+        if not ui.hr_enabled:Get() and not (ui.st_timed:Get() and allowed(AB.brawler)) then return end
         local ok, err = pcall(HR.animation, data, hero)
         if not ok then
             state.broken.hit_run = true
@@ -109,6 +112,14 @@ return function(ctx)
         local ok, name = pcall(NPC.GetUnitName, npc)
         if not ok or (name and is_brewling_name(name)) then
             state.next_scan = 0.0
+        end
+    end
+
+    ---Резкий обрыв анимации до удара отменяет ещё не выполненную смену.
+    function script.OnUnitAnimationEnd(data)
+        local swing = state.stance_swing
+        if swing and data.unit == state.hero and data.snap and GameRules.GetGameTime() < swing.hit then
+            state.stance_swing = nil
         end
     end
 

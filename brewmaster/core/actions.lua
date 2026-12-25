@@ -82,8 +82,9 @@ return function(ctx)
     ---Отмечает отданный приказ: пауза до следующего и строка в журнале с причиной.
     ---@param t number
     ---@param extra? number
-    local function order_done(t, extra)
-        state.next_order = t + ui.order_delay:Get() / 1000 + (extra or 0)
+    ---@param instant? boolean Мгновенная смена стойки не сдвигает следующий шаг Hit & Run.
+    local function order_done(t, extra, instant)
+        if not instant then state.next_order = t + ui.order_delay:Get() / 1000 + (extra or 0) end
         state.own_reason, state.own_time = state.reason, t        -- для строки «источник приказа» на экране
         -- версия 1.18: после причины и времени — что именно приказано (кто, что, по кому), если это известно
         local what = state.act

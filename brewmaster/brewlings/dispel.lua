@@ -82,23 +82,54 @@ return function(ctx)
         return true
     end
 
+    -- У ряда нейтралок с развеиваемым активным эффектом в items.json отсутствует
+    -- SpellDispellableType. Учитываем только временные положительные эффекты.
+    local neutral_buffs = {
+        item_kobold_cup = true,
+        item_mana_draught = true,
+        item_polliwog_charm = true,
+        item_metamorphic_mandible = true,
+        item_idol_of_screeauk = true,
+    }
+
+    ---@param enemy CHero
+    ---@return boolean
+    local function has_physical_barrier(enemy)
+        if not NPC.GetBarriers then return true end -- старый API, ориентируемся на временный бафф
+        local barriers = NPC.GetBarriers(enemy)
+        local physical = barriers and barriers.physical
+        return physical ~= nil and (physical.current or 0) > 0
+    end
+
     ---На враге есть положительный эффект, который снимает обычный диспел.
     ---@param enemy CHero
     ---@param t number
     ---@return boolean
     local function has_dispellable_buff(enemy, t)
-        -- Ghost Scepter / Ethereal: герой неуязвим к атакам
         if ui.sp_dispel_ghost:Get() and NPC.HasState(enemy, MS.MODIFIER_STATE_ATTACK_IMMUNE) then
             return true
         end
-        if ui.sp_dispel_buffs:Get() then
-            -- временный не-дебафф от своей же команды, у способности-источника которого SpellDispellableType = YES
-            for _, modifier in pairs(NPC.GetModifiers(enemy)) do
-                if not Modifier.IsDebuff(modifier) and Modifier.GetDieTime(modifier) - t > 0.7 then
-                    local ability = Modifier.GetAbility(modifier)
-                    local caster = Modifier.GetCaster(modifier)
-                    if ability and caster and Entity.IsSameTeam(caster, enemy)
-                        and Ability.GetDispellableType(ability, false) == Enum.DispellableTypes.SPELL_DISPELLABLE_YES then
+        if not ui.sp_dispel_buffs:Get() then return false end
+
+        for _, modifier in pairs(NPC.GetModifiers(enemy)) do
+            if not Modifier.IsDebuff(modifier) and Modifier.GetDieTime(modifier) - t > 0.5 then
+                local ability = Modifier.GetAbility(modifier)
+                local name = ability and Ability.GetName(ability) or ""
+                local caster = Modifier.GetCaster(modifier)
+                if not caster or Entity.IsSameTeam(caster, enemy) then
+                    -- Щит раздаётся по области. Предмет и владелец могут быть вне видимости,
+                    -- а сам модификатор может оставаться после исчерпания барьера.
+                    local mod = Modifier.GetName(modifier) or ""
+                    if name == "" then
+                        name = mod:match("^modifier_(item_.+)_buff$") or mod:match("^modifier_(item_.+)_active$")
+                            or mod:match("^modifier_(item_.+)$") or ""
+                    end
+                    if name == "item_ash_legion_shield" or mod:find("ash_legion_shield", 1, true) then
+                        if has_physical_barrier(enemy) then return true end
+                    elseif neutral_buffs[name] then
+                        return true
+                    elseif ability and caster and Ability.GetDispellableType(ability, false)
+                        == Enum.DispellableTypes.SPELL_DISPELLABLE_YES then
                         return true
                     end
                 end

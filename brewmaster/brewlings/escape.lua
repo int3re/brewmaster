@@ -40,96 +40,112 @@ return function(ctx)
         return nil
     end
 
-    ---Модуль побега (версия 1.4): отмеченные брюлинги уходят от ближайшего вражеского героя. Storm сначала уходит в
-    ---Wind Walk, Earth оглушает камнем подошедшего вплотную. Врагов в 1600 нет — брюлинг стоит. true — приказ отдан.
+    ---@param brewling Brewling
+    ---@param hero CHero
+    ---@param carrier Brewling
+    ---@param chaser CHero
+    ---@param t number
+    ---@return boolean
+    local function cover_carrier(brewling, hero, carrier, chaser, t)
+        local npc = brewling.npc
+        local pos = Entity.GetAbsOrigin(npc)
+        local carrier_pos = Entity.GetAbsOrigin(carrier.npc)
+        local chaser_pos = Entity.GetAbsOrigin(chaser)
+        if brewling.kind == "storm" and not is_spell_immune(chaser) and not is_disabled(chaser)
+            and not linkens_blocks(chaser) then
+            -- Storm поднимает преследователя в Cyclone, подходя на дальность
+            local cyclone = auto_ability(npc, AB.cyclone)
+            if cyclone then
+                local gap = pos:Distance2D(chaser_pos) - cast_range(cyclone, RANGE.cyclone)
+                if gap <= 0 then
+                    Ability.CastTarget(cyclone, chaser, false, false, false, ORDER_ID)
+                    brewling_cast_done(brewling, cyclone, t)
+                    return true
+                elseif gap <= 400 then
+                    brewling_move(brewling, pos:Extend2D(chaser_pos, gap + 60), 0.2, t)
+                    return true
+                end
+            end
+        elseif brewling.kind == "fire" then
+            local pull = auto_ability(npc, AB.pull)
+            if pull then
+                local reach = cast_range(pull, RANGE.pull) + 50
+                local length = PULL_DISTANCE[Ability.GetLevel(pull)] or PULL_DISTANCE[#PULL_DISTANCE]
+                local hull = NPC.GetHullRadius(npc)
+                if is_escaping(brewling) and pos:Distance2D(carrier_pos) - hull - NPC.GetHullRadius(carrier.npc) <= reach then
+                    -- Fire рядом с главным: уносит его рывком (Fire уезжает вместе с ним)
+                    local point = escape_point(hero, carrier_pos, chaser_pos, length) or step_away(carrier_pos, chaser_pos, length)
+                    ---@type any
+                    local carried = carrier.npc
+                    return fire_pull(brewling, pull, carried, point, "escape, carry " .. carrier.kind, t)
+                elseif pos:Distance2D(chaser_pos) - hull - NPC.GetHullRadius(chaser) <= reach
+                    and not is_spell_immune(chaser) and not linkens_blocks(chaser) then
+                    -- Fire рядом с преследователем: оттаскивает его от главного
+                    return fire_pull(brewling, pull, chaser, step_away(chaser_pos, carrier_pos, length),
+                        "escape, drag the chaser off", t)
+                end
+            end
+        end
+        return false
+    end
+
+    ---@param brewling Brewling
     ---@param hero CHero
     ---@param t number
     ---@return boolean
-    local function escape_brewlings(hero, t)
-        -- Версия 1.16: главный брюлинг — тот, на чьём месте герой появится после Primal Split: Earth, без него — Storm,
-        -- затем Fire ([допущение]: порядок со слов пользователя, в данных игры его нет). Остальные его прикрывают.
-        ---@type Brewling?
-        local carrier = nil
-        for _, kind in ipairs({ "earth", "storm", "fire" }) do
-            for _, brewling in ipairs(state.brewlings) do
-                if not carrier and brewling.kind == kind and Entity.IsAlive(brewling.npc) then carrier = brewling end
+    local function retreat_from_enemy(brewling, hero, t)
+        local npc = brewling.npc
+        local pos = Entity.GetAbsOrigin(npc)
+        local threat, dist = nearest_enemy(hero, pos, 1600)
+        if not threat then return false end
+        if brewling.kind == "storm" and ui.mc_retreat_ww:Get()
+            and not NPC.HasState(npc, MS.MODIFIER_STATE_INVISIBLE) then
+            local wind_walk = auto_ability(npc, AB.wind_walk)
+            if wind_walk then
+                Ability.CastNoTarget(wind_walk, false, false, false, ORDER_ID)
+                state.unit_next[brewling.index] = t + 0.1
+                order_done(t)
+                return true
             end
         end
-        local carrier_pos = carrier and Entity.GetAbsOrigin(carrier.npc) or nil
-        ---@type CHero?
-        local chaser = nil
-        if carrier_pos and ui.esc_cover:Get() then chaser = nearest_enemy(hero, carrier_pos, 700) end
+        if brewling.kind == "earth" and ui.esc_boulder:Get() and dist <= 500
+            and not is_spell_immune(threat) and not is_disabled(threat) then
+            local boulder = auto_ability(npc, AB.boulder)
+            if boulder then
+                Ability.CastTarget(boulder, threat, false, false, false, ORDER_ID)
+                brewling_cast_done(brewling, boulder, t)
+                return true
+            end
+        end
+        -- версия 1.16: путь без деревьев и непроходимых мест, по возможности к своей башне; если все
+        -- направления перекрыты — как раньше, прямо от врага
+        local threat_pos = Entity.GetAbsOrigin(threat)
+        -- При большой общей паузе оставляем следующую команду для прикрытия.
+        local pause = math.max(0.4, ui.order_delay:Get() / 1000 * 2)
+        brewling_move(brewling, escape_point(hero, pos, threat_pos, 700) or step_away(pos, threat_pos, 700), pause, t)
+        return true
+    end
 
+    ---@param brewling Brewling
+    ---@param t number
+    ---@return boolean
+    local function ready(brewling, t)
+        return (state.unit_next[brewling.index] or 0) <= t and can_act(brewling.npc)
+    end
+
+    ---@param hero CHero
+    ---@param t number
+    ---@param chaser CHero?
+    ---@return boolean
+    local function escape_brewlings(hero, t, chaser)
+        local carrier = state.escape_carrier
+        if not carrier then return false end
+        -- Сначала даём уйти главной, даже когда в списке Fire идёт раньше Storm.
+        if is_escaping(carrier) and ready(carrier, t) and retreat_from_enemy(carrier, hero, t) then return true end
         for _, brewling in ipairs(state.brewlings) do
-            local npc = brewling.npc
-            if is_escaping(brewling) and (state.unit_next[brewling.index] or 0) <= t and can_act(npc) then
-                local pos = Entity.GetAbsOrigin(npc)
-                -- прикрытие главного: рядом с ним вражеский герой
-                if chaser and carrier and carrier_pos and brewling ~= carrier then
-                    local chaser_pos = Entity.GetAbsOrigin(chaser)
-                    if brewling.kind == "storm" and not is_spell_immune(chaser) and not is_disabled(chaser)
-                        and not linkens_blocks(chaser) then
-                        -- Storm поднимает преследователя в Cyclone, подходя на дальность
-                        local cyclone = auto_ability(npc, AB.cyclone)
-                        if cyclone then
-                            local gap = pos:Distance2D(chaser_pos) - cast_range(cyclone, RANGE.cyclone)
-                            if gap <= 0 then
-                                Ability.CastTarget(cyclone, chaser, false, false, false, ORDER_ID)
-                                brewling_cast_done(brewling, cyclone, t)
-                                return true
-                            elseif gap <= 400 then
-                                brewling_move(brewling, pos:Extend2D(chaser_pos, gap + 60), 0.2, t)
-                                return true
-                            end
-                        end
-                    elseif brewling.kind == "fire" then
-                        local pull = auto_ability(npc, AB.pull)
-                        if pull then
-                            local reach = cast_range(pull, RANGE.pull) + 50
-                            local length = PULL_DISTANCE[Ability.GetLevel(pull)] or PULL_DISTANCE[#PULL_DISTANCE]
-                            local hull = NPC.GetHullRadius(npc)
-                            if pos:Distance2D(carrier_pos) - hull - NPC.GetHullRadius(carrier.npc) <= reach then
-                                -- Fire рядом с главным: уносит его рывком (Fire уезжает вместе с ним)
-                                local point = escape_point(hero, carrier_pos, chaser_pos, length) or step_away(carrier_pos, chaser_pos, length)
-                                ---@type any
-                                local carried = carrier.npc
-                                return fire_pull(brewling, pull, carried, point, "escape, carry " .. carrier.kind, t)
-                            elseif pos:Distance2D(chaser_pos) - hull - NPC.GetHullRadius(chaser) <= reach
-                                and not is_spell_immune(chaser) and not linkens_blocks(chaser) then
-                                -- Fire рядом с преследователем: оттаскивает его от главного
-                                return fire_pull(brewling, pull, chaser, step_away(chaser_pos, carrier_pos, length),
-                                    "escape, drag the chaser off", t)
-                            end
-                        end
-                    end
-                end
-                local threat, dist = nearest_enemy(hero, pos, 1600)
-                if threat then
-                    if brewling.kind == "storm" and ui.mc_retreat_ww:Get()
-                        and not NPC.HasState(npc, MS.MODIFIER_STATE_INVISIBLE) then
-                        local wind_walk = auto_ability(npc, AB.wind_walk)
-                        if wind_walk then
-                            Ability.CastNoTarget(wind_walk, false, false, false, ORDER_ID)
-                            state.unit_next[brewling.index] = t + 0.1
-                            order_done(t)
-                            return true
-                        end
-                    end
-                    if brewling.kind == "earth" and ui.esc_boulder:Get() and dist <= 500
-                        and not is_spell_immune(threat) and not is_disabled(threat) then
-                        local boulder = auto_ability(npc, AB.boulder)
-                        if boulder then
-                            Ability.CastTarget(boulder, threat, false, false, false, ORDER_ID)
-                            brewling_cast_done(brewling, boulder, t)
-                            return true
-                        end
-                    end
-                    -- версия 1.16: путь без деревьев и непроходимых мест, по возможности к своей башне; если все
-                    -- направления перекрыты — как раньше, прямо от врага
-                    local threat_pos = Entity.GetAbsOrigin(threat)
-                    brewling_move(brewling, escape_point(hero, pos, threat_pos, 700) or step_away(pos, threat_pos, 700), 0.4, t)
-                    return true
-                end
+            if brewling ~= carrier and ready(brewling, t) then
+                if chaser and cover_carrier(brewling, hero, carrier, chaser, t) then return true end
+                if is_escaping(brewling) and retreat_from_enemy(brewling, hero, t) then return true end
             end
         end
         return false

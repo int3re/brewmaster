@@ -140,8 +140,12 @@ return function(ctx)
         local npc = brewling.npc
         local pos = Entity.GetAbsOrigin(npc)
 
+        -- В приоритетном побеге оставшиеся панды держат бой и не отходят вслед за главной.
+        if state.escape_on and ui.esc_priority:Get() then return false, false end
+
         -- 1. мало здоровья: не атакуем и отходим от ближайшего врага; Storm сначала уходит в Wind Walk
-        local limit = ui.mc_retreat_hp:Get()
+        -- Старый профиль хранит порог 20%. Сам по себе порог больше не включает отход.
+        local limit = not state.escape_on and ui.mc_retreat_enabled:Get() and ui.mc_retreat_hp:Get() or 0
         if limit > 0 and Entity.GetHealth(npc) / math.max(Entity.GetMaxHealth(npc), 1) * 100 <= limit then
             local threat = nearest_enemy(hero, pos, 900)
             if not threat then

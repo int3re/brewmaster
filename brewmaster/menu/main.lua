@@ -4,54 +4,7 @@ return function(ctx)
     local L, spell_icon, item_icon, FA = ctx.L, ctx.spell_icon, ctx.item_icon, ctx.FA
     local icon, icon_list, gear, row = ctx.icon, ctx.icon_list, ctx.gear, ctx.row
 
-    local g_hero = ctx.profile.group("Hero Settings")
-    local tab_main = g_hero:Parent()                      -- CThirdTab
-    local second_tab = tab_main:Parent()                  -- CSecondTab
-    local tab_split = second_tab:Create("Primal Split")
-    local tab_stance = second_tab:Create("Drunken Brawler")
-    if ctx.profile.legacy then
-        ctx.profile.hide(tab_main)
-        ctx.profile.hide(tab_split)
-        ctx.profile.hide(tab_stance)
-    else
-        -- К выбранному герою уже привязана встроенная вкладка. У Lua свой пункт
-        -- с той же картинкой и независимым от выбранного героя именем.
-        icon(second_tab, "panorama/images/heroes/icons/npc_dota_hero_brewmaster_png.vtex_c")
-    end
-    icon(tab_main, FA.gear)
-    icon(tab_split, spell_icon(AB.split))
-    icon(tab_stance, spell_icon(AB.brawler))
-
-    local G = {}
-    -- вкладка «Main Settings»
-    G.auto = tab_main:Create("Auto Usage", Enum.GroupSide.Left)
-    G.items = tab_main:Create("Items Settings", Enum.GroupSide.Right)
-    G.overlay = tab_main:Create("Drawing", Enum.GroupSide.Right)
-    -- вкладка «Primal Split»
-    G.split = tab_split:Create("Primals Abilities", Enum.GroupSide.Left)
-    G.micro = tab_split:Create("Micro", Enum.GroupSide.Left)
-    G.keys = tab_split:Create("Abilities Binds", Enum.GroupSide.Right)
-    G.escape = tab_split:Create("Escape Module", Enum.GroupSide.Right)
-    -- вкладка «Drunken Brawler»
-    G.stance = tab_stance:Create("Auto Drunken Brawler", Enum.GroupSide.Left)
-    G.react = tab_stance:Create("Enemy Ability", Enum.GroupSide.Right)
-    G.duel = tab_stance:Create("Duel", Enum.GroupSide.Right)
-    if ctx.profile.legacy then
-        ctx.profile.hide_group(g_hero)
-        for _, parent in pairs(G) do ctx.profile.hide_group(parent) end
-    end
-
-    L(g_hero, "Hero Settings", "Настройки героя")
-    L(G.auto, "Auto Usage", "Авто-использование")
-    L(G.items, "Items Settings", "Настройки предметов")
-    L(G.overlay, "Drawing", "Отображение")
-    L(G.split, "Primals Abilities", "Способности брюлингов")
-    L(G.micro, "Micro", "Микроконтроль")
-    L(G.keys, "Abilities Binds", "Бинды способностей")
-    L(G.escape, "Escape Module", "Модуль побега")
-    L(G.stance, "Auto Drunken Brawler", "Авто Drunken Brawler")
-    L(G.react, "Enemy Ability", "Способность врага")
-    L(G.duel, "Duel", "Дуэль")
+    local g_hero = ctx.hero_group
 
     local STANCE_BY_OPTION = {
         [1] = STANCE.DRUNKEN_BRAWLER_STATE_EARTH,
@@ -61,8 +14,17 @@ return function(ctx)
 
     local ui = {}
 
-    -- ===== вкладка «Main Settings», группа «Hero Settings» =====
-    ui.enabled = icon(L(g_hero:Switch("Enabled", true), "Enabled", "Включено"), FA.check)
+    -- ===== вкладка «Combo», группа «Hero Settings» =====
+    ui.enabled = icon(L(g_hero:Switch("Enabled", true), "Enabled", "Включено",
+        "Only active when you play Brewmaster. You can set keys in the main menu.",
+        "Работает только за Brewmaster. Назначить клавиши можно и в главном меню."), FA.check)
+    if not ctx.profile.legacy then
+        local ok, label = pcall(g_hero.Label, g_hero, "Waiting for Brewmaster", FA.clock)
+        if ok and label then
+            ctx.profile.waiting = L(label, "Paused on other heroes", "Пауза до выбора Brewmaster")
+            label:Visible(false)
+        end
+    end
     local gear_general = gear(ui.enabled, "Script settings", "Настройки скрипта")
     -- Язык создаётся раньше остальных: списки сразу строятся на нужном языке.
     ui.lang = icon(L(gear_general:Combo("Language", { "Auto", "English", "Русский" }, 0), "Language", "Язык",
@@ -91,15 +53,16 @@ return function(ctx)
     ---@param name string
     ---@param items {en: string[], ru: string[]}
     ---@param default integer
+    ---@param en string
     ---@param ru string
     ---@param tip_en? string
     ---@param tip_ru? string
     ---@return CMenuComboBox
-    local function combo(group, name, items, default, ru, tip_en, tip_ru)
-        return L(group:Combo(name, items[locale.lang], default), name, ru, tip_en, tip_ru, items)
+    local function combo(group, name, items, default, en, ru, tip_en, tip_ru)
+        return L(group:Combo(name, items[locale.lang], default), en, ru, tip_en, tip_ru, items)
     end
 
-    ui.order_delay = icon(L(gear_general:Slider("Order delay, ms", 50, 500, 120, "%d"), "Order delay, ms", "Пауза между приказами, мс",
+    ui.order_delay = icon(L(gear_general:Slider("Order delay, ms", 50, 500, 120, "%d"), "Order delay, ms", "Пауза приказов, мс",
         "Minimum pause between the script's orders.",
         "Минимальная пауза между приказами скрипта."), FA.clock)
     ui.debug = icon(L(gear_general:Switch("Log orders", true), "Log orders", "Писать приказы в журнал",
@@ -109,6 +72,26 @@ return function(ctx)
     ui.key = icon(L(g_hero:Bind("Combo key", NO_KEY), "Combo key", "Клавиша комбо",
         "While held, the combo runs on the chosen target. The target is locked until the key is released.",
         "Пока клавиша зажата — выполняется комбо по выбранной цели. Цель фиксируется до отпускания клавиши."), FA.keyboard)
+    ui.clap_key = icon(L(g_hero:Bind("Clap-only key", NO_KEY), "Clap only", "Только Clap",
+        "Hold to cast Thunder Clap without using items or Cinder Brew.",
+        "Удерживай для применения Thunder Clap без предметов и Cinder Brew."), spell_icon(AB.clap))
+    local gear_clap = gear(ui.clap_key, "Thunder Clap settings", "Настройки Thunder Clap")
+    ui.clap_radius = L(gear_clap:Slider("Thunder Clap radius", 200, 800, 400, "%d"), "Radius", "Радиус",
+        "Thunder Clap radius: 400 in game data. Increase it if you have an area-of-effect bonus.",
+        "Радиус Thunder Clap: 400 по данным игры. Увеличьте, если есть бонус к области действия.")
+    ui.clap_min = L(gear_clap:Slider("Heroes needed", 1, 5, 1, "%d"), "Minimum heroes", "Минимум героев",
+        "Cast Thunder Clap only when at least this many enemy heroes are in radius. Never waits for more heroes than are nearby.",
+        "Нажимать Thunder Clap, только когда в радиусе не меньше стольких вражеских героев. Не ждёт больше героев, чем есть рядом.")
+    ui.clap_step = L(gear_clap:Switch("Step to hit more heroes", true), "Step to hit more enemies", "Подшаг к группе врагов",
+        "Before clapping, step to the centre of the enemy group if that hits more heroes (waits up to 0.7 s).",
+        "Перед Clap подшагнуть к центру группы врагов, если оттуда заденет больше героев (ждёт не дольше 0,7 с).")
+
+    ui.target_mode = icon(combo(g_hero, "Target", OPTS.target, 0, "Target", "Цель",
+        "Enemy hero nearest to the cursor or to Brewmaster (to a brewling during Primal Split).",
+        "Ближайший вражеский герой к курсору или к самому Brewmaster (во время Primal Split — к брюлингу)."), FA.crosshairs)
+    local gear_target = gear(ui.target_mode, "Target search", "Поиск цели")
+    ui.cursor_radius = L(gear_target:Slider("Cursor search radius", 100, 1500, 600, "%d"), "Cursor search radius", "Радиус поиска у курсора")
+    ui.hero_radius = L(gear_target:Slider("Hero search radius", 300, 3000, 1500, "%d"), "Hero search radius", "Радиус поиска у героя")
     -- Версия 1.9: порядок комбо. Шаги можно перетаскивать (DragAllowed): чем выше шаг, тем раньше он применяется;
     -- галочка — участвует ли шаг в комбо. Порядок читается через List(). Встроенные скрипты чита хранят порядок таких
     -- списков в gui.json отдельным ключом «…_internal_order» (например, Abilities у Shadow Shaman).
@@ -152,18 +135,18 @@ return function(ctx)
         pcall(function() order_list:DragAllowed(true) end)
 
         local split_row = row(g_hero, "Primal Split in combo", "Primal Split в комбо", spell_icon(AB.split))
-        local gear_split = gear(split_row, "Primal Split conditions", "Условия Primal Split", FA.gear, g_hero)
-        ui.split_wait = L(gear_split:Switch("Split: wait for abilities above it", true), "Split: wait for abilities above it", "Сплит: ждать способности выше по списку",
+        local gear_split = gear(split_row, "Primal Split conditions", "Условия применения", FA.gear, g_hero)
+        ui.split_wait = L(gear_split:Switch("Split: wait for abilities above it", true), "Wait for earlier spells", "Ждать предыдущие умения",
             "Primal Split is not cast while Cinder Brew or Thunder Clap placed above it in the combo order is still ready to be used.",
             "Primal Split не нажимается, пока готовы к применению Cinder Brew или Thunder Clap, стоящие выше него в порядке комбо.")
-        ui.split_dist = L(gear_split:Slider("Split: distance to target, up to", 150, 1200, 500, "%d"), "Split: distance to target, up to", "Сплит: дистанция до цели, не больше")
-        ui.split_enemies = L(gear_split:Slider("Split: enemy heroes nearby, at least", 1, 5, 1, "%d"), "Split: enemy heroes nearby, at least", "Сплит: вражеских героев рядом, не меньше",
+        ui.split_dist = L(gear_split:Slider("Split: distance to target, up to", 150, 1200, 500, "%d"), "Max target distance", "Дистанция до цели")
+        ui.split_enemies = L(gear_split:Slider("Split: enemy heroes nearby, at least", 1, 5, 1, "%d"), "Minimum nearby enemies", "Минимум врагов рядом",
             "Living enemy heroes within 900 of Brewmaster, the target included.",
             "Живые вражеские герои в радиусе 900 от Brewmaster, считая цель.")
-        ui.split_target_hp = L(gear_split:Slider("Split: target HP at or below, %", 1, 100, 100, "%d"), "Split: target HP at or below, %", "Сплит: HP цели не выше, %",
+        ui.split_target_hp = L(gear_split:Slider("Split: target HP at or below, %", 1, 100, 100, "%d"), "Target HP at most, %", "Макс. HP цели, %",
             "100 - with any health.",
             "100 — при любом здоровье.")
-        ui.split_my_hp = L(gear_split:Slider("Split: my HP at or below, %", 1, 100, 100, "%d"), "Split: my HP at or below, %", "Сплит: моё HP не выше, %",
+        ui.split_my_hp = L(gear_split:Slider("Split: my HP at or below, %", 1, 100, 100, "%d"), "Own HP at most, %", "Макс. HP героя, %",
             "100 - with any health. The emergency Primal Split (Auto Usage) is a separate rule and works without the combo key.",
             "100 — при любом здоровье. Аварийный Primal Split («Авто-использование») — отдельное правило, он работает и без клавиши комбо.")
 
@@ -173,44 +156,23 @@ return function(ctx)
             "In the combo: between a hit and the next attack the hero takes a step (to the enemy or to the cursor) instead of standing through the rest of the attack animation.",
             "В комбо: между ударом и следующей атакой герой делает шаг (к врагу или к курсору), а не достаивает анимацию удара."),
             item_icon("item_phase_boots"))
-        local gear_hr = gear(ui.hr_enabled, "Hit & Run settings", "Настройки Hit & Run", FA.gear, g_hero)
-        ui.hr_style = combo(gear_hr, "Hit & Run: step", OPTS.hr_style, 0, "Hit & Run: куда шагать",
+        local gear_hr = gear(ui.hr_enabled, "Hit & Run settings", "Перемещение", FA.gear, g_hero)
+        ui.hr_style = combo(gear_hr, "Hit & Run: step", OPTS.hr_style, 0, "Step toward", "Куда идти",
             "To enemy: the hero closes in on the target. To cursor: the hero walks to the cursor and turns back in time for the next attack.",
             "К врагу: герой подходит к цели вплотную. К курсору: герой идёт к курсору и возвращается к моменту следующей атаки.")
-        ui.hr_keep = L(gear_hr:Slider("Hit & Run: keep inside attack range by", 0, 150, 50, "%d"), "Hit & Run: keep inside attack range by", "Hit & Run: запас дальности атаки",
+        ui.hr_keep = L(gear_hr:Slider("Hit & Run: keep inside attack range by", 0, 150, 50, "%d"), "Attack range buffer", "Запас дальности атаки",
             "Step 'To enemy': the hero closes in until the target is this deep inside his attack range, so a target that starts moving is not lost at once.",
             "Шаг «К врагу»: герой подходит, пока цель не окажется на столько глубже края его дальности атаки, — чтобы не потерять её, как только она сдвинется.")
-        ui.hr_min_move = L(gear_hr:Slider("Hit & Run: minimal step", 0, 200, 25, "%d"), "Hit & Run: minimal step", "Hit & Run: минимальный шаг",
+        ui.hr_min_move = L(gear_hr:Slider("Hit & Run: minimal step", 0, 200, 25, "%d"), "Minimum step", "Минимальный шаг",
             "Shorter steps are not made: the hero just keeps attacking.",
             "Шаги короче не делаются: герой просто продолжает бить.")
-        ui.hr_delay = L(gear_hr:Slider("Hit & Run: delay after the hit, ms", 0, 300, 60, "%d"), "Hit & Run: delay after the hit, ms", "Hit & Run: задержка после удара, мс",
+        ui.hr_delay = L(gear_hr:Slider("Hit & Run: delay after the hit, ms", 0, 300, 60, "%d"), "Delay after attack, ms", "Пауза после удара, мс",
             "Reserve between the calculated moment of the hit and the step. Increase it if the hero starts a swing and cancels it without hitting.",
             "Запас между расчётным моментом удара и шагом. Увеличьте, если герой замахивается и срывает удар, не нанеся его.")
-        ui.hr_cant = combo(gear_hr, "Hit & Run: if the hero can't attack", OPTS.hr_cant, 0, "Hit & Run: если герой не может атаковать",
+        ui.hr_cant = combo(gear_hr, "Hit & Run: if the hero can't attack", OPTS.hr_cant, 0, "Can't attack", "Без атаки",
             "The hero is disarmed or the target cannot be attacked (ethereal form).",
             "Герой обезоружен или цель нельзя атаковать (эфирная форма).")
     end
-    ui.target_mode = icon(combo(g_hero, "Target", OPTS.target, 0, "Цель",
-        "Enemy hero nearest to the cursor or to Brewmaster (to a brewling during Primal Split).",
-        "Ближайший вражеский герой к курсору или к самому Brewmaster (во время Primal Split — к брюлингу)."), FA.crosshairs)
-    local gear_target = gear(ui.target_mode, "Target search", "Поиск цели")
-    ui.cursor_radius = L(gear_target:Slider("Cursor search radius", 100, 1500, 600, "%d"), "Cursor search radius", "Радиус поиска у курсора")
-    ui.hero_radius = L(gear_target:Slider("Hero search radius", 300, 3000, 1500, "%d"), "Hero search radius", "Радиус поиска у героя")
-    ui.clap_key = icon(L(g_hero:Bind("Clap-only key", NO_KEY), "Clap-only key", "Клавиша «только Clap»",
-        "While held: only Thunder Clap by the rules above, without items and Cinder Brew.",
-        "Пока зажата: только Thunder Clap по правилам выше, без предметов и Cinder Brew."), spell_icon(AB.clap))
-    local gear_clap = gear(ui.clap_key, "Thunder Clap settings", "Настройки Thunder Clap")
-    ui.clap_radius = L(gear_clap:Slider("Thunder Clap radius", 200, 800, 400, "%d"), "Thunder Clap radius", "Радиус Thunder Clap",
-        "Thunder Clap radius: 400 in game data. Increase it if you have an area-of-effect bonus.",
-        "Радиус Thunder Clap: 400 по данным игры. Увеличьте, если есть бонус к области действия.")
-    ui.clap_min = L(gear_clap:Slider("Heroes needed", 1, 5, 1, "%d"), "Heroes needed", "Нужно героев",
-        "Cast Thunder Clap only when at least this many enemy heroes are in radius. Never waits for more heroes than are nearby.",
-        "Нажимать Thunder Clap, только когда в радиусе не меньше стольких вражеских героев. Не ждёт больше героев, чем есть рядом.")
-    ui.clap_step = L(gear_clap:Switch("Step to hit more heroes", true), "Step to hit more heroes", "Подшагивать, чтобы задеть больше",
-        "Before clapping, step to the centre of the enemy group if that hits more heroes (waits up to 0.7 s).",
-        "Перед Clap подшагнуть к центру группы врагов, если оттуда заденет больше героев (ждёт не дольше 0,7 с).")
-
-    ctx.G = G
     ctx.STANCE_BY_OPTION = STANCE_BY_OPTION
     ctx.ui = ui
     ctx.gear_general = gear_general

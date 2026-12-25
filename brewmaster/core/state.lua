@@ -15,9 +15,6 @@ return function(ctx)
         ---@type CHero?
         hero = nil,
         ---@type CHero?
-        last_local = nil,        -- последний Heroes.GetLocal(): имя героя проверяем только при его смене
-        is_brewmaster = false,
-        ---@type CHero?
         target = nil,
         next_order = 0.0,        -- раньше этого времени приказов не отдаём
         busy_until = 0.0,        -- герой в касте — не перебивать атакой
@@ -35,6 +32,8 @@ return function(ctx)
         brewlings = {},
         next_scan = 0.0,
         split_active = false,
+        ---@type Brewling?
+        escape_carrier = nil,
         split_end = 0.0,
         ---@type table<integer, number>
         unit_next = {},          -- индекс брюлинга -> время следующего приказа
@@ -64,6 +63,13 @@ return function(ctx)
         attacking_until = 0.0,   -- ... что герой атакует сам
         ---@type Enum.DrunkenBrawlerState?
         stance_want = nil,
+        ---@type {start:number, hit:number, lead:number, finish:number, cycle_end:number, tick:number, source:string, committed:boolean}?
+        stance_swing = nil,
+        stance_swinging = false,
+        stance_spell_urgent = 0.0,
+        ---@type Enum.DrunkenBrawlerState?
+        stance_expected = nil,
+        stance_check = 0.0,
         stance_tries = 0,
         stance_next = 0.0,
         stance_retry = 0.0,
@@ -170,13 +176,13 @@ return function(ctx)
     }
 
     local function reset_state()
-        state.hero, state.last_local, state.is_brewmaster, state.target = nil, nil, false, nil
+        state.hero, state.target = nil, nil
         state.next_order, state.busy_until = 0.0, 0.0
         state.attack_index, state.attack_time = -1, 0.0
         state.clap_step_deadline, state.em_next, state.em_dodge_until = 0.0, 0.0, 0.0
         state.inventory, state.blink, state.inventory_next = {}, nil, 0.0
         state.brewlings, state.next_scan = {}, 0.0
-        state.split_active, state.split_end = false, 0.0
+        state.split_active, state.split_end, state.escape_carrier = false, 0.0, nil
         state.unit_next, state.unit_attack = {}, {}
         state.unit_micro, state.unit_kite, state.interrupt_pending = {}, {}, {}
         state.unit_aggro, state.unit_aggro_tries = {}, {}
@@ -185,6 +191,8 @@ return function(ctx)
         state.spell_until, state.attacked_until, state.attacking_until = 0.0, 0.0, 0.0
         state.pierce_until, state.pierce_chance, state.bloodthorn_until = 0.0, 0.0, 0.0
         state.stance_want, state.stance_tries = nil, 0
+        state.stance_swing, state.stance_swinging, state.stance_spell_urgent = nil, false, 0.0
+        state.stance_expected, state.stance_check = nil, 0.0
         state.stance_next, state.stance_retry = 0.0, 0.0
         state.escape_on, state.key_prev, state.manual = false, {}, {}
         state.team_next, state.ks_next, state.tp_next, state.tp_flag = 0.0, 0.0, 0.0, false

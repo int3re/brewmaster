@@ -47,11 +47,29 @@ return function(ctx)
             end
         end
         table.sort(list, function(a, b) return a.kind < b.kind end)   -- earth первым: он же «якорь» для поиска цели
+        -- Одна панда может быть последней выжившей или отдельным Primal Companion.
+        -- При повторном сканировании таблицы новые, поэтому сравниваем сами юниты.
+        local continuing = false
+        if state.split_active then
+            for _, current in ipairs(list) do
+                for _, old in ipairs(state.brewlings) do
+                    if current.npc == old.npc then continuing = true break end
+                end
+                if continuing then break end
+            end
+        end
         state.brewlings = list
-
-        -- [допущение] ≥ 2 брюлингов = Primal Split; один — компаньон (brewmaster_primal_companion, Aghanim's)
-        local active = #list >= 2
-        if active and not state.split_active then
+        local expires = 0
+        if list[1] then
+            for _, modifier in pairs(NPC.GetModifiers(list[1].npc)) do
+                if (Modifier.GetName(modifier) or ""):find("primal_split", 1, true) then
+                    expires = math.max(expires, Modifier.GetDieTime(modifier))
+                end
+            end
+        end
+        local active = #list >= 2 or expires > t or (continuing and state.split_end > t)
+        if not continuing then state.escape_on = false end
+        if active and not continuing then
             local ult = NPC.GetAbility(hero, AB.split)
             local level = ult and Ability.GetLevel(ult) or 0
             state.split_end = t + (SPLIT_DURATION[level] or SPLIT_DURATION[#SPLIT_DURATION])
@@ -64,24 +82,32 @@ return function(ctx)
         end
         state.split_active = active
 
-        -- Уточняем таймер по модификатору брюлинга, в имени которого есть "primal_split" (имя не из доки — только поиск)
-        if active then
-            for _, modifier in pairs(NPC.GetModifiers(list[1].npc)) do
-                if Modifier.GetName(modifier):find("primal_split", 1, true) then
-                    local die_time = Modifier.GetDieTime(modifier)
-                    if die_time > t then state.split_end = die_time end
-                end
-            end
-        end
+        if expires > t then state.split_end = expires end
     end
 
+    -- Порядок возвращения героя отличается от порядка обработки способностей.
+    local return_priority = { earth = 1, storm = 2, fire = 3, void = 4 }
+
     ---Каждый тик выбрасывает из списка исчезнувших и мёртвых брюлингов (дёшево: в списке 1–4 юнита).
-    local function prune_brewlings()
+    ---@param t number
+    local function prune_brewlings(t)
         local list = state.brewlings
         for i = #list, 1, -1 do
             if not npc_valid(list[i].npc) then table.remove(list, i) end
         end
-        if #list < 2 then state.split_active = false end
+        if #list == 0 or (#list == 1 and t >= state.split_end) then state.split_active = false end
+        state.escape_carrier = nil
+        if not state.split_active then
+            state.escape_on, state.split_end = false, 0
+            return
+        end
+        local best = math.huge
+        for _, brewling in ipairs(list) do
+            local rank = return_priority[brewling.kind]
+            if rank and rank < best then
+                state.escape_carrier, best = brewling, rank
+            end
+        end
     end
 
     ---Точка, от которой ищем цель: герой, а во время Primal Split — первый брюлинг.

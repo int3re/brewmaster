@@ -102,7 +102,7 @@ return function(ctx)
         if state.attack_index ~= target_index or state.hr_moved or since > 2.0 or (since > 0.6 and not NPC.IsAttacking(hero)) then
             Player.AttackTarget(player, hero, target, false, false, false, ORDER_ID, true)
             state.attack_index, state.attack_time, state.hr_moved = target_index, t, false
-            HR.attacking(hero, t)        -- версия 1.18: стойка атаки — с приказа, а не с замаха
+            HR.attacking(hero, t)        -- в режиме смены по приказу
             state.attacked_recent[target_index] = t
             order_done(t)
         end

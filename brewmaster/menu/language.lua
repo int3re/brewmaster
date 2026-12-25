@@ -81,7 +81,7 @@ return function(ctx)
         return widget
     end
 
-    local labels_forced = false   -- ForceLocalization уже вызывался (значит, при возврате к английскому текст надо вернуть)
+    -- Укороченные подписи в обоих языках не меняют ключи профиля.
 
     ---Применяет текущий язык ко всем зарегистрированным виджетам.
     ---@param update_items boolean  обновить и варианты комбобоксов (нужно только при смене языка на лету)
@@ -90,9 +90,7 @@ return function(ctx)
         for _, e in ipairs(loc) do
             local w = e.widget
             -- pcall: ForceLocalization в доке помечен как «сложный»; сбой перевода не должен ронять скрипт
-            if ru or labels_forced then
-                pcall(w.ForceLocalization, w, ru and e.ru or e.en)
-            end
+            pcall(w.ForceLocalization, w, ru and e.ru or e.en)
             if e.tip_en then
                 pcall(w.ToolTip, w, ru and (e.tip_ru or e.tip_en) or e.tip_en)
             end
@@ -107,7 +105,6 @@ return function(ctx)
                 end
             end
         end
-        if ru then labels_forced = true end
     end
 
     ctx.locale = locale

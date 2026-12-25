@@ -85,7 +85,7 @@ return function(ctx)
                         local point = pos:Extend2D(enemy_pos, math.min(pos:Distance2D(enemy_pos), range))
                         if dispel_safe(hero, point) then
                             Ability.CastPosition(dispel, point, false, false, false, ORDER_ID, true)
-                            brewling_cast_done(brewling, dispel, t)
+                            brewling_cast_done(brewling, dispel, t, enemy)
                             return true
                         end
                     end

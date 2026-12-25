@@ -3,6 +3,7 @@ return {
     "core/data",
     "menu/language",
     "menu/widgets",
+    "menu/layout",
     "menu/main",
     "menu/auto",
     "menu/items",
@@ -52,4 +53,5 @@ return {
     "hud/marks",
     "hud/inventory",
     "hud/events",
+    "core/scope",
 }

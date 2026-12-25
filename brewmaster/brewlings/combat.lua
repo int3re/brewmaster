@@ -30,6 +30,28 @@ return function(ctx)
 
     ---Один приказ одному брюлингу. true — приказ отдан.
     ---@param brewling Brewling
+    ---@param player CPlayer
+    ---@param target CHero
+    ---@param t number
+    ---@return boolean
+    local function attack(brewling, player, target, t)
+        local npc = brewling.npc
+        -- Атака цели: при смене цели; если брюлинг перестал бить — не чаще раза в секунду; и раз в 2.5 с для страховки.
+        local target_index = Entity.GetIndex(target)
+        local last = state.unit_attack[brewling.index]
+        local since = last and t - last.time or math.huge
+        if not last or last.index ~= target_index or since > 2.5 or (since > 1.0 and not NPC.IsAttacking(npc)) then
+            Player.AttackTarget(player, npc, target, false, false, false, ORDER_ID, true)
+            state.unit_attack[brewling.index] = { index = target_index, time = t }
+            state.attacked_recent[target_index] = t
+            state.act = brewling.kind .. ": attack " .. NPC.GetUnitName(target)
+            order_done(t)
+            return true
+        end
+        return false
+    end
+
+    ---@param brewling Brewling
     ---@param hero CHero
     ---@param player CPlayer
     ---@param target CHero
@@ -221,19 +243,21 @@ return function(ctx)
             end
         end
 
-        -- Атака цели: при смене цели; если брюлинг перестал бить — не чаще раза в секунду; и раз в 2.5 с для страховки.
-        local target_index = Entity.GetIndex(target)
-        local last = state.unit_attack[brewling.index]
-        local since = last and t - last.time or math.huge
-        if not last or last.index ~= target_index or since > 2.5 or (since > 1.0 and not NPC.IsAttacking(npc)) then
-            Player.AttackTarget(player, npc, target, false, false, false, ORDER_ID, true)
-            state.unit_attack[brewling.index] = { index = target_index, time = t }
-            state.attacked_recent[target_index] = t
-            state.act = brewling.kind .. ": attack " .. NPC.GetUnitName(target)
-            order_done(t)
-            return true
+        return attack(brewling, player, target, t)
+    end
+
+    ---@param player CPlayer
+    ---@param target CHero
+    ---@param t number
+    local function attack_chaser(player, target, t)
+        if NPC.HasState(target, MS.MODIFIER_STATE_INVULNERABLE) or NPC.HasState(target, MS.MODIFIER_STATE_ATTACK_IMMUNE) then return end
+        for _, brewling in ipairs(state.brewlings) do
+            local npc = brewling.npc
+            if not is_escaping(brewling) and (state.unit_next[brewling.index] or 0) <= t and can_act(npc)
+                and (brewling.kind ~= "storm" or t >= state.storm_busy_until)
+                and Entity.GetAbsOrigin(npc):Distance2D(Entity.GetAbsOrigin(target)) <= 1200
+                and attack(brewling, player, target, t) then return end
         end
-        return false
     end
 
     ---@param hero CHero
@@ -253,5 +277,6 @@ return function(ctx)
         return issued
     end
 
+    ctx.attack_chaser = attack_chaser
     ctx.control_brewlings = control_brewlings
 end

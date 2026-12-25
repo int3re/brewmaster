@@ -61,8 +61,10 @@ return function(ctx)
     ---Нажатие способности запоминается на 0.6 с — приказ уйдёт, как только это разрешит пауза между приказами.
     ---@param t number
     local function poll_keys(t)
-        if ui.esc_enabled:Get() then
-            if key_pressed("esc_key") then state.escape_on = not state.escape_on end
+        -- Запоминаем удержание и между ультами, чтобы оно не включило побег в следующем сплите.
+        local pressed = key_pressed("esc_key")
+        if state.split_active and state.escape_carrier and ui.esc_enabled:Get() then
+            if pressed then state.escape_on = not state.escape_on end
         else
             state.escape_on = false
         end

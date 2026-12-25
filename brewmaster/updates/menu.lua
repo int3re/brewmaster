@@ -1,20 +1,21 @@
 return function(ctx)
     local ui, client, L = ctx.updates, ctx.updater, ctx.L
-    local group = L(ui.group, "Updates", "Обновления")
-    local function find(name)
-        return group.Find and group:Find(name)
+    local group = L(ui.group, "Preferences", "Настройки загрузки")
+    local status = L(ui.status, "Installed version", "Установленная версия")
+    local function find(parent, name)
+        return parent.Find and parent:Find(name)
     end
-    L(ui.enabled, "Use int3re releases", "Использовать версии int3re",
+    L(ui.enabled, "Use GitHub releases", "Загружать с GitHub",
         "Load the installed GitHub release. Turn this off and reload Lua to run the copy in scripts.",
         "Загружать установленный релиз с GitHub. Чтобы вернуться к копии в scripts, отключи и перезагрузи Lua.")
     local auto = "Auto-update"
-    ui.auto = L(ui.auto or find(auto) or group:Switch(auto, true), auto, "Автообновление",
+    ui.auto = L(ui.auto or find(group, auto) or group:Switch(auto, true), auto, "Автообновление",
         "Check int3re/brewmaster on startup and hourly. Installation reloads all Lua scripts outside a match.",
         "Проверять int3re/brewmaster при запуске и раз в час. После установки вне матча перезагружаются все Lua-скрипты.")
     local ok, label = pcall(function()
-        return find("Update status") or group:Label("Update status", "\u{f021}")
+        return find(status, "Update status") or status:Label("Update status", "\u{f021}")
     end)
-    local button = find("Check for updates") or group:Button("Check for updates", function() end)
+    local button = find(status, "Check for updates") or status:Button("Check for updates", function() end)
     local messages = {
         idle      = {en = "Ready to check",           ru = "Ожидаю проверки"},
         manual    = {en = "Manual updates",           ru = "Обновление вручную"},

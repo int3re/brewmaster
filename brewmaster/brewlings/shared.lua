@@ -14,11 +14,12 @@ return function(ctx)
 
     local KIND_LABEL = { earth = "Earth", storm = "Storm", fire = "Fire", void = "Void" }
 
-    ---Брюлинг сейчас отступает по модулю побега (версия 1.4): режим включён клавишей и брюлинг отмечен в списке.
+    ---Приоритет пересчитывается после гибели каждой панды. Ручной выбор остаётся отдельным режимом.
     ---@param brewling Brewling
     ---@return boolean
     local function is_escaping(brewling)
         if not state.escape_on or state.broken.escape then return false end
+        if ui.esc_priority:Get() then return brewling == state.escape_carrier end
         -- Void-брюлинга в меню нет с версии 1.13 (его нет в данных игры); если такой юнит всё же есть — отступает со всеми
         if brewling.kind == "void" then return true end
         local label = KIND_LABEL[brewling.kind]

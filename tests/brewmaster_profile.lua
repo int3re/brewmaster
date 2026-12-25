@@ -10,11 +10,11 @@ local function import(name) return dofile(source .. "brewmaster/" .. name .. ".l
 local old = "General/Main/Brewmaster/"
 local new = "Heroes/Hero List/Brewmaster [Lua]/"
 local hero = "Main Settings/Hero Settings/"
-local key = hero .. "Combo key"
+local key = "Combo/Hero Settings/Combo key"
 local main = "Main Settings/Updates/"
 local saved, nodes, marker, metadata, messages
 local function reset()
-    saved, nodes, marker, metadata, messages = {}, {}, 0, "{}", {}
+    saved, nodes, marker, metadata, messages = {}, {}, {}, "{}", {}
 end
 local function log(line)
     messages[#messages + 1] = line
@@ -27,7 +27,7 @@ Localizer = {Get = function() return "Включено" end}
 Steam = {GetGameLanguage = function() return "russian" end}
 Engine = {GetCheatDirectory = function() return "T:\\test" end,
     GetHeroIDByName = function(name) assert(name == "npc_dota_hero_brewmaster") return 78 end}
-Config = {ReadInt = function() return marker end, WriteInt = function(_, _, value) marker = value end}
+Config = {ReadInt = function(_,key) return marker[key] or 0 end, WriteInt = function(_, key, value) marker[key] = value end}
 Vec2 = function() return {} end
 
 local mt = {}
@@ -68,6 +68,12 @@ end
 function mt:Bind(name)
     local w = child(self,name,"bind",{0,-1})
     w.Buttons = function(b) return b.value[1],b.value[2] end
+    -- Список клавиш живёт отдельно от Visible родительской вкладки.
+    w.island = true
+    w.ShowInBindIsland = function(b,on)
+        if on ~= nil then b.island = on end
+        return b.island
+    end
     return w
 end
 function mt:MultiSelect(name,entries)
@@ -105,12 +111,24 @@ function Menu.Create(first,section,second,third,name)
     local p3 = nodes[prefix..third] or make(prefix..third,"tab3",nil,p2)
     return p3:Find(name) or child(p3,name,"group")
 end
+local tab_names = {"Combo", "Items", "Split", "Панды", "Stance", "HUD", "Обновления"}
 local function run(bootstrap)
     nodes = {}
     local incoming
     if bootstrap then
-        local group=Menu.Create("General","Main","Brewmaster","Main Settings","Updates")
-        incoming={group=group,enabled=group:Switch("Use int3re releases",true)}
+        local group
+        if bootstrap == "tabs" then
+            group = Menu.Create("Heroes","Hero List","Brewmaster [Lua]","Combo","Updates")
+            incoming = {layout = "tabs", auto = group:Switch("Auto-update",true)}
+        elseif bootstrap == new then
+            group = Menu.Create("Heroes","Hero List","Brewmaster [Lua]","Main Settings","Updates")
+            incoming = {layout = "Brewmaster [Lua]", auto = group:Switch("Auto-update",true)}
+        else
+            group = Menu.Create("General","Main","Brewmaster","Main Settings","Updates")
+            incoming = {}
+        end
+        incoming.group = group
+        incoming.enabled = group:Switch("Use int3re releases",true)
     end
     local open = io.open
     io.open = function(path,mode)
@@ -120,99 +138,250 @@ local function run(bootstrap)
     end
     local profile=import("menu/profile")(import,incoming)
     io.open = open
+    local prior = profile.old
     local ctx = {version="test", script={}, profile=profile, updates=profile.updates, release={failed=function() return "" end}}
     for _,name in ipairs(import("core/catalog")) do
         import(name)(ctx)
         if name == "menu/dependencies" then break end
     end
     profile.finish()
+    local enabled = ctx.ui.enabled:Get()
+    assert(not ctx.ui.key:ShowInBindIsland(), "bind visible before the hero is selected")
+    ctx.ui.enabled:Set(true)
+    ctx.bind_scope(true, false)
+    local available, combo, pressed = 0,0,0
+    for path,w in pairs(nodes) do
+        if w.kind=="bind" and w:ShowInBindIsland() then
+            available=available+1
+            if path:match("/Combo key$") then
+                combo=combo+1
+                if w:Buttons()==318 then pressed=pressed+1 end
+            end
+        end
+    end
+    assert(combo==1 and available==9, ("Binds Island: %d combo entries, %d binds, %d on M5"):format(combo,available,pressed))
+    assert(ctx.ui.key:ShowInBindIsland() and (ctx.ui.key:Buttons()~=318 or pressed==1))
     assert(nodes[new].id==nil and nodes[new].image:find("npc_dota_hero_brewmaster_png",1,true))
-    assert(nodes[new..key] and nodes[new..main.."Auto-update"])
+    ctx.ui.enabled:Set(enabled)
+    assert(nodes[new..key] == ctx.ui.key and nodes[new.."Обновления/Updates/Auto-update"] == ctx.updates.auto)
+    assert(nodes[new.."Обновления/Version/Check for updates"])
+    local old_updates = nodes[new.."Combo/Updates"]
+    assert(not old_updates or (old_updates.visible==false and old_updates.hidden))
+    for _,name in ipairs(tab_names) do assert(nodes[new..name].visible ~= false,name) end
+    for _,name in ipairs({"Main Settings","Primal Split","Drunken Brawler","Earth","Storm","Fire"}) do
+        local previous = nodes[new..name]
+        assert(not previous or previous.visible==false, "visible legacy tab " .. name)
+    end
     if incoming then
-        assert(incoming.group.visible == false and incoming.group.parent.visible == false)
+        assert(incoming.group.visible == false)
+        assert((incoming.group.parent.visible==false)==(bootstrap~="tabs"))
         ctx.updates.enabled:Set(false)
         assert(incoming.enabled:Get() == false)
         ctx.updates.enabled:Set(true)
         assert(incoming.enabled:Get() == true)
     end
-    return ctx
+    for _,lang in ipairs({"en","ru"}) do
+        ctx.locale.lang=lang
+        ctx.apply_language(false)
+        local labels = {}
+        for path,w in pairs(nodes) do
+            if path:sub(1,#new)==new and w.value~=nil and w.text then
+                local label=w.text
+                assert(not label:match("^Earth:") and not label:match("^Storm:") and not label:match("^Fire.*:"),path)
+                local name = w.parent.path .. "/" .. label
+                assert(not labels[name], "duplicate display name: " .. name)
+                labels[name] = true
+            end
+        end
+    end
+    return ctx, prior
 end
+
+local function each_field(ctx, fn)
+    for k,w in pairs(ctx.ui) do
+        if k=="team" then
+            for i,slider in ipairs(w) do fn("team"..i,slider) end
+        else fn(k,w) end
+    end
+end
+
+local function compare(ctx,prior,prefix)
+    assert(prior and marker.tabs_migrated==1, table.concat(messages,"\n"))
+    local inputs, count, binds={},0,0
+    each_field(prior,function(k,w) inputs[k]=w end)
+    each_field(ctx,function(k,w)
+        -- Новые настройки не имеют аналога в старом меню.
+        local added={mc_retreat_enabled=false,esc_priority=true,st_timed=true,st_margin=20}
+        if added[k]~=nil then
+            assert(inputs[k]==nil and w:Get()==added[k],k)
+            return
+        end
+        local src=assert(inputs[k],k)
+        assert(src.path:sub(1,#prefix)==prefix,src.path)
+        assert(w.path:sub(1,#new)==new,w.path)
+        assert(src~=w and w.kind==src.kind,k)
+        if w.kind=="multi" then
+            assert(table.concat(src:List(),"/")==table.concat(w:List(),"/"),w.path)
+            for _,id in ipairs(w:List()) do assert(w:Get(id)==src:Get(id),w.path.."/"..id) end
+        elseif w.kind=="bind" then
+            assert(table.concat(src.value,"/")==table.concat(w.value,"/"),w.path)
+            assert(src.disabled and not src:ShowInBindIsland() and src.visible==false,src.path)
+            assert(w:ShowInBindIsland()==ctx.ui.enabled:Get(),w.path)
+            binds=binds+1
+        else assert(src:Get()==w:Get(), w.path) end
+        count=count+1
+        inputs[k]=nil
+    end)
+    assert(not next(inputs) and count==149 and binds==9, count)
+    for _,name in ipairs({"Use int3re releases","Auto-update"}) do
+        assert(nodes[new.."Обновления/Updates/"..name]:Get()==nodes[prefix..main..name]:Get(),name)
+    end
+    print("Migrated "..(count+2).." controls including "..binds.." binds")
+end
+
 reset()
-run(false)
-assert(not nodes[old], "clean install must not create legacy menu")
-local binds = {}
-for path,w in pairs(nodes) do
-    if w.kind=="bind" then binds[#binds+1]=path:sub(#new+1) end
-end
-assert(#binds==9)
-local function compare()
-    local count=0
-    for path,w in pairs(nodes) do
-        if path:sub(1,#new)==new and w.value~=nil then
-            local prior=assert(nodes[old..path:sub(#new+1)],path)
-            if w.kind=="multi" then
-                assert(table.concat(prior:List(),"/")==table.concat(w:List(),"/"),path)
-                for _,id in ipairs(w:List()) do assert(w:Get(id)==prior:Get(id),path.."/"..id) end
-            elseif w.kind=="bind" then assert(table.concat(prior.value,"/")==table.concat(w.value,"/"), path)
-            else assert(prior:Get()==w:Get(), path) end
-            count=count+1
-        end
+local fresh=run(false)
+assert(not nodes[old] and not nodes[new.."Main Settings"], "clean install created legacy menu")
+assert(fresh.ui.sp_boulder_tp.parent.parent.path == new.."Панды")
+assert(fresh.ui.sp_cyclone.parent.parent.path == new.."Панды")
+assert(fresh.ui.sp_save.parent.parent.path == new.."Панды")
+local binds = {
+    "Main Settings/Hero Settings/Combo key", "Main Settings/Hero Settings/Clap-only key",
+    "Primal Split/Abilities Binds/Hurl Boulder", "Primal Split/Abilities Binds/Dispel Magic",
+    "Primal Split/Abilities Binds/Cyclone", "Primal Split/Abilities Binds/Wind Walk",
+    "Primal Split/Abilities Binds/Fire Pull", "Primal Split/Escape Module/Toggle key",
+    "Drunken Brawler/Auto Drunken Brawler/Auto stance: toggle key"
+}
+for _,prefix in ipairs({old,new}) do
+    for _,upgrade in ipairs({true,false}) do
+        reset()
+        local bootstrap = upgrade and prefix
+        metadata = '{"'..prefix..hero..'Combo key":[318,0]}'
+        for i,p in ipairs(binds) do saved[prefix..p]={20+i,40+i} end
+        saved[prefix..hero.."Combo key"]={318,0}
+        saved[prefix..hero.."Combo key##1"]={0,-1}
+        saved[prefix..hero.."Enabled"]=false
+        saved[prefix..hero.."Enabled/Script settings/Order delay, ms"]=255
+        saved[prefix..main.."Auto-update"]=false
+        saved[prefix..hero.."Combo order"]={Blink=false,["Thunder Clap"]=true,["Cinder Brew"]=true}
+        saved[prefix..hero.."Combo order_internal_order"]={"Thunder Clap","Blink","Cinder Brew","Primal Split","Other items","Disables and buffs"}
+        saved[prefix.."Drunken Brawler/Auto Drunken Brawler/Standing"]="Земля"
+        saved[prefix.."Primal Split/Primals Abilities/Earth/Earth: Hurl Boulder/Earth: interrupt TP"]=false
+        saved[prefix.."Primal Split/Primals Abilities/Storm/Storm: abilities/Storm: walk to cast Cyclone, up to"]=555
+        saved[prefix.."Primal Split/Primals Abilities/Fire: Pull target/Fire: Pull settings/Fire save: enemy hero within"]=770
+        local ctx,prior=run(bootstrap)
+        assert(ctx.ui.key.value[1]==318 and ctx.ui.enabled:Get()==false and ctx.ui.key.disabled)
+        assert(ctx.ui.order_delay:Get()==255 and ctx.updates.auto:Get()==false)
+        assert(ctx.ui.combo_order:List()[1]=="Thunder Clap" and not ctx.ui.combo_order:Get("Blink"))
+        assert(not ctx.ui.sp_boulder_tp:Get() and ctx.ui.sp_cyclone_walk:Get()==555 and ctx.ui.sp_save_radius:Get()==770)
+        assert(nodes[prefix.."Primal Split"].visible==false and nodes[prefix.."Drunken Brawler"].visible==false)
+        compare(ctx,prior,prefix)
+        saved[new..key]={44,0}
+        local again,duplicate=run(bootstrap)
+        assert(again.ui.key.value[1]==44 and not duplicate, "repeated migration")
     end
-    assert(count>100 and marker==1, table.concat(messages,"\n"))
-    print("Migrated "..count.." controls including "..#binds.." binds")
-end
-for _,upgrade in ipairs({true,false}) do
-    reset()
-    metadata = '{"'..old..key..'":[318,0]}'
-    for i,p in ipairs(binds) do saved[old..p]={20+i,40+i} end
-    saved[old..key]={318,0}
-    saved[old..key.."##1"]={0,-1}
-    saved[old..hero.."Enabled"]=false
-    saved[old..hero.."Enabled/Script settings/Order delay, ms"]=255
-    saved[old..main.."Auto-update"]=false
-    saved[old..hero.."Combo order"]={Blink=false,["Thunder Clap"]=true,["Cinder Brew"]=true}
-    saved[old..hero.."Combo order_internal_order"]={"Thunder Clap","Blink","Cinder Brew","Primal Split","Other items","Disables and buffs"}
-    saved[old.."Drunken Brawler/Auto Drunken Brawler/Standing"]="Земля"
-    local ctx=run(upgrade)
-    assert(ctx.ui.key:Get()==318 or ctx.ui.key.value[1]==318)
-    assert(ctx.ui.enabled:Get()==false and ctx.ui.key.disabled)
-    assert(ctx.ui.order_delay:Get()==255 and ctx.updates.auto:Get()==false)
-    assert(ctx.ui.combo_order:List()[1]=="Thunder Clap" and not ctx.ui.combo_order:Get("Blink"))
-    assert(nodes[old.."Primal Split"].visible==false and nodes[old.."Drunken Brawler"].visible==false)
-    for path,group in pairs(nodes) do
-        if path:sub(1,#old)==old and group.kind=="group" then
-            assert(group.visible==false and group.hidden,path)
-        end
-    end
-    compare()
-    saved[new..key]={44,0}
-    run(upgrade)
-    assert(nodes[new..key].value[1]==44 and not nodes[old..key], "repeated migration")
 end
 reset()
 metadata=nil
-saved[old..key]={318,0}
-run(true)
+saved[old..hero.."Combo key"]={318,0}
+run(old)
 assert(nodes[new..key].value[1]==318)
 reset()
-metadata = '{"'..old..key..'":[318,0],"'..new..key..'":[52,0]}'
+marker.hero_menu_migrated=1
+metadata=nil
+saved[new..hero.."Combo key"]={51,0}
+run(false)
+assert(nodes[new..key].value[1]==51)
+reset()
+metadata = '{"'..new..hero..'Combo key":[318,0],"'..new..key..'":[52,0]}'
 saved[new..key]={52,0}
 run(false)
-assert(nodes[new..key].value[1]==52 and not nodes[old..key])
+assert(nodes[new..key].value[1]==52 and not nodes[new.."Main Settings"])
+-- Даже без назначения комбо нужно перенести настройки отдельных панд.
+reset()
+local storm_path=new.."Storm/Cyclone settings/Storm: walk to cast Cyclone, up to"
+metadata='{"'..storm_path..'":585}'
+saved[storm_path]=585
+assert(run(false).ui.sp_cyclone_walk:Get()==585)
+
+-- Профиль 1.27, локальный запуск и передача управления старым загрузчиком.
+for _,from_loader in ipairs({true,false}) do
+    reset()
+    saved[new..key]={318,5}
+    local test_paths = {
+        ["Storm/Cyclone settings/Storm: walk to cast Cyclone, up to"] = 630,
+        ["Earth/Hurl Boulder settings/Earth: interrupt TP"] = false,
+        ["Fire/Ally save/Fire save: enemy hero within"] = 720,
+        ["Combo/Updates/Auto-update"] = false,
+        ["Combo/Updates/Use int3re releases"] = false,
+    }
+    metadata='{"'..new..key..'":[318,5]'
+    for k,v in pairs(test_paths) do
+        saved[new..k]=v
+        metadata=metadata..',"'..new..k..'":'..tostring(v)
+    end
+    metadata=metadata..'}'
+    local ctx,prior=run(from_loader and "tabs")
+    assert(prior==nil and ctx.ui.key.value[1]==318 and ctx.ui.key.value[2]==5)
+    assert(not ctx.ui.sp_boulder_tp:Get() and ctx.ui.sp_cyclone_walk:Get()==630 and ctx.ui.sp_save_radius:Get()==720)
+    assert(not ctx.updates.auto:Get() and marker.panels_migrated==1)
+    if not from_loader then assert(not ctx.updates.enabled:Get()) end
+    saved[new.."Панды/Cyclone settings/Storm: walk to cast Cyclone, up to"]=315
+    saved[new.."Обновления/Updates/Auto-update"]=true
+    local second=run(false)
+    assert(second.ui.sp_cyclone_walk:Get()==315 and second.updates.auto:Get(), "old values restored twice")
+end
+if os.getenv("BREW_CURRENT_PROFILE") then
+    reset()
+    saved,metadata=dofile(os.getenv("BREW_CURRENT_PROFILE"))
+    marker.tabs_migrated=1
+    local ctx,prior=run(false)
+    assert(not prior)
+    local moved,keys=0,0
+    for path,value in pairs(saved) do
+        for _,kind in ipairs({"Earth","Storm","Fire"}) do
+            local prefix=new..kind.."/"
+            if path:sub(1,#prefix)==prefix then
+                local dest=assert(nodes[new.."Панды/"..path:sub(#prefix+1)],path)
+                if type(value)=="number" or type(value)=="boolean" then
+                    assert(dest:Get()==value, path)
+                    moved=moved+1
+                end
+            end
+        end
+    end
+    each_field(ctx, function(_,w)
+        if w.kind=="bind" and saved[w.path] then
+            assert(table.concat(w.value, ",")==table.concat(saved[w.path],","), w.path)
+            keys=keys+1
+        end
+    end)
+    assert(keys>0 and moved>0)
+    print("Current profile OK: "..moved.." moved values and "..keys.." saved bindings")
+end
 if os.getenv("BREW_TEST_PROFILE") then
     reset()
     saved=dofile(os.getenv("BREW_TEST_PROFILE"))
-    metadata='{"'..old..key..'":[318,0]}'
-    local ctx=run(false)
-    compare()
-    assert(nodes[new..key].value[1]==saved[old..key][1])
-    assert(ctx.ui.enabled:Get()==saved[old..hero.."Enabled"])
-    assert(ctx.ui.esc_key.value[1]==saved[old.."Primal Split/Escape Module/Toggle key"][1])
-    for path,v in pairs(saved) do
-        if path:sub(-15)=="_internal_order" then
-            local w=assert(nodes[new..path:sub(#old+1,-16)],path)
-            assert(table.concat(w:List(),"/")==table.concat(v,"/"),path)
+    metadata='{"'..old..hero..'Combo key":[0,0],"'..new..hero..'Combo key":[318,0]}'
+    local ctx,prior=run(false)
+    compare(ctx,prior,new)
+    assert(ctx.ui.key.value[1]==saved[new..hero.."Combo key"][1])
+    assert(ctx.ui.enabled:Get()==saved[new..hero.."Enabled"])
+    assert(ctx.ui.esc_key.value[1]==saved[new.."Primal Split/Escape Module/Toggle key"][1])
+    for _,path in ipairs(binds) do assert(nodes[new..path],path) end
+    local previous=os.getenv("BREW_BEFORE_SOURCE")
+    if previous then
+        local original={profile={group=function(name)
+            return Menu.Create("Heroes","Hero List","Brewmaster [Lua]","Main Settings",name)
+        end, lists={}}}
+        nodes={}
+        for _,name in ipairs({"core/data","menu/language","menu/widgets","menu/main","menu/auto","menu/items","menu/drawing","menu/split","menu/stances"}) do
+            dofile(previous.."brewmaster/"..name..".lua")(original)
         end
+        local paths={}
+        each_field(original,function(k,w) paths[k]=w.path end)
+        each_field(prior,function(k,w) assert(paths[k]==w.path,k.." "..w.path) end)
+        print("Original profile paths OK")
     end
     print("Local profile OK")
 end

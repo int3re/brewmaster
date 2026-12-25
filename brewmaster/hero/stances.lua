@@ -4,6 +4,13 @@ return function(ctx)
     local ui, state, can_act, log_line = ctx.ui, ctx.state, ctx.can_act, ctx.log_line
     local order_done, guarded, allowed, HR = ctx.order_done, ctx.guarded, ctx.allowed, ctx.HR
 
+    local ST = Enum.DrunkenBrawlerState
+    local next_stance = {
+        [ST.DRUNKEN_BRAWLER_STATE_EARTH] = ST.DRUNKEN_BRAWLER_STATE_STORM,
+        [ST.DRUNKEN_BRAWLER_STATE_STORM] = ST.DRUNKEN_BRAWLER_STATE_FIRE,
+        [ST.DRUNKEN_BRAWLER_STATE_FIRE] = ST.DRUNKEN_BRAWLER_STATE_EARTH,
+    }
+
     ---Нужно ли реагировать на способность с таким типом урона (переключатели «React: ...»).
     ---@param ability CAbility?
     ---@return boolean
@@ -21,6 +28,7 @@ return function(ctx)
     ---@param t number
     local function mark_spell(t)
         state.spell_until = math.max(state.spell_until, t + ui.st_spell_hold:Get())
+        state.stance_spell_urgent = t + 0.12
     end
 
     ---Шанс (в процентах), что атака юнита пробьёт уклонение, по предметам в его активных слотах.
@@ -78,7 +86,7 @@ return function(ctx)
     ---@param hero CHero
     ---@param t number
     local function scan_threats(hero, t)
-        if NPC.IsAttacking(hero) then
+        if not ui.st_timed:Get() and NPC.IsAttacking(hero) then
             -- между ударами IsAttacking гаснет (в игре он true только на замахе), поэтому срок держит HR.attacking:
             -- настройка из меню, но не меньше цикла атаки (версия 1.18; раньше — ровно секунда)
             HR.attacking(hero, t)
@@ -141,13 +149,16 @@ return function(ctx)
         return state.tp_flag
     end
 
-    ---Какую стойку хотим сейчас (nil — не менять).
-    ---Приоритет: способность по герою → Bloodthorn на герое → телепорт → атака/под атакой/дуэль → бег → стоит.
     ---@param hero CHero
     ---@param t number
-    ---@return Enum.DrunkenBrawlerState?
-    local function desired_stance(hero, t)
-        if t < state.spell_until and ui.st_spell:Get() ~= 0 then
+    ---@param current Enum.DrunkenBrawlerState
+    ---@return Enum.DrunkenBrawlerState? stance
+    ---@return boolean? strike
+    local function desired_stance(hero, t, current)
+        local timed = ui.st_timed:Get()
+        local spell = t < state.spell_until and ui.st_spell:Get() ~= 0
+        -- Свежая угроза важнее крита. Остаток таймера защиты не перекрывает следующие удары.
+        if spell and (not timed or t < state.stance_spell_urgent) then
             return STANCE_BY_OPTION[ui.st_spell:Get()]
         end
         -- под Bloodthorn — всегда выбранная стойка (по умолчанию Earth), независимо от атаки и бега
@@ -158,8 +169,36 @@ return function(ctx)
         if ui.st_tp:Get() ~= 0 and guarded("tp_stance", is_teleporting, hero, t) then
             return STANCE_BY_OPTION[ui.st_tp:Get()]
         end
-        local attacking = t < state.attacking_until
         local attacked = t < state.attacked_until
+        local attacking = not timed and t < state.attacking_until
+        if timed then
+            local swing = state.stance_swing
+            local option = ui.st_attack:Get()
+            if swing and option ~= 0 and not NPC.HasState(hero, ctx.MS.MODIFIER_STATE_DISARMED) then
+                local mode = ui.st_both:Get()
+                local lead = swing.lead
+                local attack = STANCE_BY_OPTION[option]
+                -- Два отдельных нажатия при отключённой быстрой смене требуют больше времени.
+                if current ~= attack and next_stance[current] ~= attack then
+                    if not ui.st_fast:Get() then
+                        lead = lead + 0.2
+                    elseif state.stance_burst_fail > 0 or (Humanizer.OrdersCanBeCastedThisTick() or 0) < 2 then
+                        lead = lead + swing.tick
+                    end
+                end
+                if not attacked or mode ~= 1 then
+                    if t < swing.hit and (swing.committed or t >= swing.hit - lead) then
+                        return attack, true
+                    end
+                    if swing.committed and current == attack and t < swing.finish then return attack, true end
+                end
+                -- При подходе из Storm не делаем крюк через стойку «Стою» посреди замаха.
+                if t < swing.hit and not attacked and not spell then return current end
+                -- Между ударами размен по-прежнему учитывает MKB, уклонение и выбор игрока.
+                attacking = attacked and t < swing.cycle_end and (mode ~= 0 or swing.committed)
+            end
+            if spell then return STANCE_BY_OPTION[ui.st_spell:Get()] end
+        end
         local option
         if attacking and attacked then
             -- дуэль: по настройке — как «атакую», как «атакуют» или по предметам атакующего
@@ -209,7 +248,16 @@ return function(ctx)
         if t < state.stance_manual_until then return false end
 
         local current = DrunkenBrawler.GetState(brawler)
-        local want = desired_stance(hero, t)
+        local timed = ui.st_timed:Get()
+        local want, strike = desired_stance(hero, t, current)
+        local swing = state.stance_swing
+        if strike and swing and current == want then swing.committed = true end
+        -- Как только клиент подтвердил переключение, фиксированная пауза уже не нужна.
+        if timed and ui.st_fast:Get() and state.stance_owed == nil and state.stance_expected ~= nil then
+            if current == state.stance_expected or (current == state.stance_burst and t >= state.stance_check) then
+                state.stance_next = t
+            end
+        end
         if want ~= state.stance_want then
             state.stance_want, state.stance_tries = want, 0
         end
@@ -217,19 +265,25 @@ return function(ctx)
         -- Вторая половина двойного нажатия: спам-фильтр чита пропускал только один приказ за тик.
         local owed = state.stance_owed
         if owed ~= nil then
-            if want ~= owed or t >= state.stance_next then
-                state.stance_owed = nil         -- нужная стойка сменилась или фильтр так и не пустил: решаем заново
+            if want ~= owed or current == want or t >= state.stance_next then
+                state.stance_owed = nil
+                -- Отменённая вторая команда не является потерей двойного нажатия.
+                if timed and want ~= owed then
+                    state.stance_expected, state.stance_burst = state.stance_burst, nil
+                    if current == state.stance_expected then state.stance_next = t end
+                end
             elseif Humanizer.IsSafeToCastOrder() and Ability.IsCastable(brawler, NPC.GetMana(hero)) then
                 state.stance_owed = nil
                 Ability.CastNoTarget(brawler, false, false, false, ORDER_ID)
                 state.reason = "auto_stance (second press)"
-                order_done(t)
+                order_done(t, nil, timed)
                 return true
             else
                 return false
             end
         end
 
+        local fail_limit = timed and 1 or 2
         -- Пауза на обновление состояния прошла: запоминаем, куда ведёт одно нажатие, и проверяем двойное.
         if t >= state.stance_next then
             local from = state.stance_from
@@ -243,11 +297,12 @@ return function(ctx)
                 if current == burst then        -- из двух нажатий сработало одно
                     state.stance_burst_fail = state.stance_burst_fail + 1
                     log_line(string.format("stance: only one of two presses took effect%s, %.1f",
-                        state.stance_burst_fail >= 2 and "; double press is off until the end of the match" or "", t))
-                elseif current == want then
+                        state.stance_burst_fail >= fail_limit and "; double press is off until the end of the match" or "", t))
+                elseif current == (state.stance_expected or want) then
                     state.stance_burst_fail = 0
                 end
             end
+            state.stance_expected = nil
         end
         if want == nil then return false end
 
@@ -266,10 +321,11 @@ return function(ctx)
         if t < state.stance_next or not Humanizer.IsSafeToCastOrder() or not Ability.IsCastable(brawler, NPC.GetMana(hero)) then
             return false
         end
-        -- Два нажатия сразу — когда уже известно, что одно ведёт не в нужную стойку, а второе — в неё.
-        local step = state.stance_after[current]
-        local double = ui.st_fast:Get() and state.stance_burst_fail < 2 and step ~= nil and step ~= want
-            and state.stance_after[step] == want
+        -- Первый замах тоже может длиться всего 60 мс. В новом режиме используем
+        -- стандартный цикл сразу, результат наблюдаемого переключения имеет приоритет.
+        local step = state.stance_after[current] or (timed and next_stance[current] or nil)
+        local double = ui.st_fast:Get() and state.stance_burst_fail < fail_limit and step ~= nil and step ~= want
+            and (state.stance_after[step] or (timed and next_stance[step])) == want
         local room = double and Humanizer.OrdersCanBeCastedThisTick() or nil
         Ability.CastNoTarget(brawler, false, false, false, ORDER_ID)
         if double then
@@ -284,9 +340,15 @@ return function(ctx)
             state.stance_from = current
         end
         state.stance_tries = state.stance_tries + 1
-        state.stance_next = t + (double and 0.3 or 0.2)     -- даём состоянию обновиться перед следующим решением
+        state.stance_expected = timed and (double and want or step) or nil
+        state.stance_check = t + 0.03
+        state.stance_next = t + (double and 0.3 or 0.2)
+        if strike and swing then
+            swing.committed = true
+            state.act = string.format("attack %s, %.0f ms to hit", swing.source, (swing.hit - t) * 1000)
+        end
         state.stance_retry = t + 5.0
-        order_done(t)
+        order_done(t, nil, timed)
         return true
     end
 
