@@ -75,6 +75,9 @@ return function(ctx)
 
         -- версия 1.4: килл-стил и командные предметы — когда герой сам на поле
         if not state.split_active then
+            if ui.lc_allies:Get() and guarded("courage", ctx.courage, hero, key_down and state.target or nil, t, true) then
+                return
+            end
             state.reason = "kill_steal"
             if guarded("kill_steal", kill_steal, hero, t) then return end
             state.reason = "team_items"

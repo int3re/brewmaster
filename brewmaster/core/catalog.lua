@@ -22,6 +22,7 @@ return {
     "hero/items",
     "hero/clap",
     "hero/order",
+    "hero/courage",
     "hero/hit_run",
     "hero/combo",
     "hero/split",

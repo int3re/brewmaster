@@ -102,30 +102,37 @@ return function(ctx)
         known = {},
         names = {
             en = { ["Blink"] = "Blink", ["Disables and buffs"] = "disables and buffs", ["Cinder Brew"] = "Cinder Brew",
-                ["Thunder Clap"] = "Thunder Clap", ["Other items"] = "other items", ["Primal Split"] = "Primal Split" },
+                ["Thunder Clap"] = "Thunder Clap", ["Other items"] = "other items", ["Liquid Courage"] = "Liquid Courage", ["Primal Split"] = "Primal Split" },
             ru = { ["Blink"] = "Blink", ["Disables and buffs"] = "дизейблы и баффы", ["Cinder Brew"] = "Cinder Brew",
-                ["Thunder Clap"] = "Thunder Clap", ["Other items"] = "остальные предметы", ["Primal Split"] = "Primal Split" },
+                ["Thunder Clap"] = "Thunder Clap", ["Other items"] = "остальные предметы", ["Liquid Courage"] = "Liquid Courage", ["Primal Split"] = "Primal Split" },
         },
         tips = {
             en = { ["Blink"] = "Blink to the target", ["Disables and buffs"] = "Items: protection, disables, damage amplification (BKB, Abyssal Blade, Scythe of Vyse, Orchid, Veil of Discord and others)",
                 ["Cinder Brew"] = "Cinder Brew", ["Thunder Clap"] = "Thunder Clap",
                 ["Other items"] = "The rest of the items (Shiva's Guard, Dagon, Urn of Shadows, Diffusal Blade, Manta Style and others)",
+                ["Liquid Courage"] = "Liquid Courage on self with Aghanim's Shard. Ally casts are configured separately.",
                 ["Primal Split"] = "Primal Split - its conditions are under the gear below" },
             ru = { ["Blink"] = "Blink к цели", ["Disables and buffs"] = "Предметы: защита, дизейблы, усиление урона (BKB, Abyssal Blade, Scythe of Vyse, Orchid, Veil of Discord и другие)",
                 ["Cinder Brew"] = "Cinder Brew", ["Thunder Clap"] = "Thunder Clap",
                 ["Other items"] = "Остальные предметы (Shiva's Guard, Dagon, Urn of Shadows, Diffusal Blade, Manta Style и другие)",
+                ["Liquid Courage"] = "Liquid Courage на себя с Aghanim’s Shard. Применение на союзников настраивается отдельно.",
                 ["Primal Split"] = "Primal Split — условия под шестерёнкой ниже" },
         },
     }
-    for _, id in ipairs(STEPS.order) do STEPS.known[id] = true end
-    ui.combo_order = L(icon_list(g_hero, "Combo order", {
+    local entries = {
         { "Blink", item_icon("item_blink"), true },
         { "Disables and buffs", item_icon("item_abyssal_blade"), true },
         { "Cinder Brew", spell_icon(AB.cinder), true },
         { "Thunder Clap", spell_icon(AB.clap), true },
         { "Other items", item_icon("item_dagon"), true },
         { "Primal Split", spell_icon(AB.split), false },
-    }), "Combo order", "Порядок комбо",
+    }
+    if not ctx.profile.legacy then
+        STEPS.order[#STEPS.order + 1] = "Liquid Courage"
+        entries[#entries + 1] = { "Liquid Courage", spell_icon(AB.courage), false }
+    end
+    for _, id in ipairs(STEPS.order) do STEPS.known[id] = true end
+    ui.combo_order = L(icon_list(g_hero, "Combo order", entries), "Combo order", "Порядок комбо",
         "Steps of the combo. Drag to reorder: the higher a step, the earlier it is used; unchecked steps are skipped. Each moment the first step that has something to do is performed, attacking comes last. The ability switches are also shown above the abilities on the game HUD.",
         "Шаги комбо. Перетаскивайте, чтобы поменять порядок: чем выше шаг, тем раньше он применяется; шаг без галочки пропускается. В каждый момент выполняется первый шаг, которому есть что делать, атака — последней. Переключатели способностей видны и над способностями на панели игры.",
         nil, STEPS.tips)
@@ -133,6 +140,35 @@ return function(ctx)
         ---@type any
         local order_list = ui.combo_order          -- у запасного MultiCombo перетаскивания нет: порядок останется по умолчанию
         pcall(function() order_list:DragAllowed(true) end)
+
+        if not ctx.profile.legacy then
+            -- Старый профиль может вернуть только шесть сохранённых элементов.
+            -- Дописываем новый, сохраняя порядок и отметки остальных.
+            pcall(function()
+                local ids = order_list:List()
+                if #ids ~= #entries - 1 then return end
+                for _, id in ipairs(ids) do if id == "Liquid Courage" then return end end
+                order_list:Update(ctx.profile.ordered(order_list, entries), true, true)
+            end)
+            local label = row(g_hero, "Liquid Courage", "Liquid Courage", spell_icon(AB.courage))
+            local g = gear(label, "Liquid Courage settings", "Условия применения", FA.gear, g_hero)
+            ui.lc_self_hp = L(g:Slider("Liquid Courage: self HP, %", 1, 100, 75, "%d"), "Self HP at most, %", "Моё HP не выше, %",
+                "Enable Liquid Courage in Combo order. At 100% you can cast at full health.",
+                "Включи Liquid Courage в порядке комбо. При 100% можно применять и с полным здоровьем.")
+            ui.lc_range = L(g:Slider("Liquid Courage: enemy distance", 100, 1500, 600, "%d"), "Enemy within", "Дальность до врага",
+                "For the self cast only. Wait until the combo target is close.",
+                "Только для каста на себя. Брю ждёт, пока цель комбо окажется в пределах этой дистанции.")
+            ui.lc_mana = L(g:Switch("Liquid Courage: reserve mana", true), "Keep mana for Split", "Мана на ульт",
+                "For both targets, keep enough mana for a learned Primal Split that is off cooldown.",
+                "При касте на себя или союзника оставить ману на изученный Primal Split, если он не на перезарядке.")
+            ui.lc_skip = L(g:Switch("Liquid Courage: skip before Split", true), "Skip before Split", "Пропускать перед ультом",
+                "Skip both casts when Primal Split is ready and its combo conditions are met.",
+                "Не тратить заряд на себя или союзника, если Primal Split готов и выполнены его условия в комбо.")
+            ui.lc_allies = L(g:Switch("Liquid Courage: auto allies", false), "Auto cast on allies", "Авто на союзников",
+                "Independent of the combo key and self toggle. Pick the lowest HP percentage in cast range. Never walk to cast.",
+                "Без клавиши и независимо от каста на себя. Выбирает союзника с наименьшим процентом HP в радиусе каста. Не подбегает.")
+            ui.lc_ally_hp = L(g:Slider("Liquid Courage: ally HP, %", 1, 100, 35, "%d"), "Ally HP at most, %", "HP союзника не выше, %")
+        end
 
         local split_row = row(g_hero, "Primal Split in combo", "Primal Split в комбо", spell_icon(AB.split))
         local gear_split = gear(split_row, "Primal Split conditions", "Условия применения", FA.gear, g_hero)

@@ -108,7 +108,7 @@ return function(ctx)
                     if need and need + reserve <= left and not by_item then
                         Ability.CastNoTarget(ult, false, false, false, ORDER_ID)
                         state.busy_until = t + Ability.GetCastPoint(ult, true) + 0.1
-                        state.fast_scan_until = t + 3.0
+                        state.fast_scan_until, state.split_cast_until = t + 3.0, state.busy_until + 0.6
                         log_line(string.format("tp_split: %s, tp ends in %.2f, need %.2f + %.2f (%s), distance %d",
                             NPC.GetUnitName(enemy), left, need, reserve, how, math.floor(dist)))
                         order_done(t)

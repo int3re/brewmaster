@@ -59,6 +59,7 @@ return function(ctx)
             pcall(function() part:Disabled(off) end)
         end
         -- Показываем только параметры, которые используются выбранным режимом.
+        ui.lc_ally_hp:Visible(ui.lc_allies:Get())
         ui.mc_retreat_hp:Visible(ui.mc_retreat_enabled:Get())
         ui.esc_units:Visible(not ui.esc_priority:Get())
         ui.st_margin:Visible(ui.st_timed:Get())
@@ -110,6 +111,7 @@ return function(ctx)
         if off then apply_binds() else apply_dependencies() end
     end
 
+    ui.lc_allies:SetCallback(apply_dependencies, false)
     ui.target_mode:SetCallback(apply_dependencies, false)
     ui.st_both:SetCallback(apply_dependencies, false)
     ui.sp_enabled:SetCallback(apply_dependencies, false)     -- версия 1.15: затемнение вкладок

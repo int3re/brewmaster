@@ -211,7 +211,8 @@ local function compare(ctx,prior,prefix)
     each_field(prior,function(k,w) inputs[k]=w end)
     each_field(ctx,function(k,w)
         -- Новые настройки не имеют аналога в старом меню.
-        local added={mc_retreat_enabled=false,esc_priority=true,st_timed=true,st_margin=20}
+        local added={mc_retreat_enabled=false,esc_priority=true,st_timed=true,st_margin=20,
+            lc_self_hp=75,lc_range=600,lc_mana=true,lc_skip=true,lc_allies=false,lc_ally_hp=35}
         if added[k]~=nil then
             assert(inputs[k]==nil and w:Get()==added[k],k)
             return
@@ -221,7 +222,8 @@ local function compare(ctx,prior,prefix)
         assert(w.path:sub(1,#new)==new,w.path)
         assert(src~=w and w.kind==src.kind,k)
         if w.kind=="multi" then
-            assert(table.concat(src:List(),"/")==table.concat(w:List(),"/"),w.path)
+            local suffix = k=="combo_order" and "/Liquid Courage" or ""
+            assert(table.concat(src:List(),"/")..suffix==table.concat(w:List(),"/"),w.path)
             for _,id in ipairs(w:List()) do assert(w:Get(id)==src:Get(id),w.path.."/"..id) end
         elseif w.kind=="bind" then
             assert(table.concat(src.value,"/")==table.concat(w.value,"/"),w.path)
@@ -245,6 +247,21 @@ assert(not nodes[old] and not nodes[new.."Main Settings"], "clean install create
 assert(fresh.ui.sp_boulder_tp.parent.parent.path == new.."Панды")
 assert(fresh.ui.sp_cyclone.parent.parent.path == new.."Панды")
 assert(fresh.ui.sp_save.parent.parent.path == new.."Панды")
+assert(fresh.ui.combo_order:List()[7]=="Liquid Courage" and not fresh.ui.combo_order:Get("Liquid Courage"))
+-- Сохранённая 1.28 возвращает только старые шесть элементов, со своим порядком и галочками.
+reset()
+marker.panels_migrated=1
+local order_key=new.."Combo/Hero Settings/Combo order"
+local custom={"Thunder Clap","Blink","Cinder Brew","Primal Split","Other items","Disables and buffs"}
+saved[order_key]={Blink=false,["Thunder Clap"]=true,["Primal Split"]=true}
+saved[order_key.."_internal_order"]=custom
+local migrated=run(false).ui.combo_order
+assert(table.concat(migrated:List(),"/")==table.concat(custom,"/").."/Liquid Courage")
+assert(migrated:Get("Thunder Clap") and migrated:Get("Primal Split") and not migrated:Get("Blink") and not migrated:Get("Liquid Courage"))
+table.insert(custom,1,"Liquid Courage")
+saved[order_key]["Liquid Courage"]=true
+local reloaded=run(false).ui.combo_order
+assert(reloaded:List()[1]=="Liquid Courage" and #reloaded:List()==7 and reloaded:Get("Liquid Courage"))
 local binds = {
     "Main Settings/Hero Settings/Combo key", "Main Settings/Hero Settings/Clap-only key",
     "Primal Split/Abilities Binds/Hurl Boulder", "Primal Split/Abilities Binds/Dispel Magic",

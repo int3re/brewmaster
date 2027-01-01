@@ -46,6 +46,8 @@ return function(ctx)
         add_toggle("hero", AB.cinder, "CB", "Cinder Brew in the combo", "Cinder Brew в комбо", list_item(ui.combo_order, "Cinder Brew"))
         add_toggle("hero", AB.brawler, "DB", "Auto stance switching", "Автопереключение стоек",
             function() return ui.st_enabled:Get() end, function(on) ui.st_enabled:Set(on) end)
+        add_toggle("hero", AB.courage, "LC", "Liquid Courage on self in combo", "Liquid Courage на себя в комбо",
+            list_item(ui.combo_order, "Liquid Courage"))
         add_toggle("hero", AB.split, "PS", "Primal Split in the combo", "Primal Split в комбо", list_item(ui.combo_order, "Primal Split"))
         add_toggle("earth", AB.boulder, "HB", "Earth throws Hurl Boulder by itself", "Earth сам бросает Hurl Boulder",
             list_item(ui.sp_abilities, "Hurl Boulder"))

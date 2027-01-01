@@ -8,6 +8,7 @@ return function(ctx)
         clap = "brewmaster_thunder_clap",           -- NO_TARGET, radius 400
         cinder = "brewmaster_cinder_brew",          -- POINT | AOE, cast range 950
         brawler = "brewmaster_drunken_brawler",     -- NO_TARGET | IMMEDIATE, стойки Earth/Storm/Fire
+        courage = "brewmaster_liquid_courage",     -- UNIT_TARGET с Aghanim’s Shard, на себя или союзника
         split = "brewmaster_primal_split",          -- NO_TARGET, duration 16/20/24/24
         boulder = "brewmaster_earth_hurl_boulder",  -- UNIT_TARGET enemy, range 800 (стан)
         dispel = "brewmaster_storm_dispel_magic",   -- POINT | AOE, range 500

@@ -35,7 +35,7 @@ return function(ctx)
         if not ult or not Humanizer.IsSafeToCastOrder() then return false end
         Ability.CastNoTarget(ult, false, false, false, ORDER_ID)
         state.busy_until = t + Ability.GetCastPoint(ult, true) + 0.1
-        state.fast_scan_until = t + 3.0
+        state.fast_scan_until, state.split_cast_until = t + 3.0, state.busy_until + 0.6
         state.em_dodge_until = 0.0
         order_done(t)
         return true

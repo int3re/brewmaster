@@ -21,6 +21,7 @@ return function(ctx)
         attack_index = -1,       -- по кому последний раз отдан приказ атаки героем
         attack_time = 0.0,
         clap_step_deadline = 0.0, -- до этого времени можно подшагивать ради Thunder Clap (0 — подшаг не начат)
+        courage_next = 0.0,     -- поиск союзника не чаще 10 раз в секунду
         em_next = 0.0,           -- следующая проверка аварийного Primal Split
         em_dodge_until = 0.0,    -- до этого времени в героя летит снаряд способности, от которого можно уйти ультой
         ---@type OwnedItem[]
@@ -177,7 +178,7 @@ return function(ctx)
 
     local function reset_state()
         state.hero, state.target = nil, nil
-        state.next_order, state.busy_until = 0.0, 0.0
+        state.next_order, state.busy_until, state.courage_next = 0.0, 0.0, 0.0
         state.attack_index, state.attack_time = -1, 0.0
         state.clap_step_deadline, state.em_next, state.em_dodge_until = 0.0, 0.0, 0.0
         state.inventory, state.blink, state.inventory_next = {}, nil, 0.0

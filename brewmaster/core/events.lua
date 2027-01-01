@@ -62,6 +62,7 @@ return function(ctx)
         -- Primal Split нажат вручную: брюлингов ищем чаще, как после своего каста
         if order == UO.DOTA_UNIT_ORDER_CAST_NO_TARGET and ability == AB.split then
             state.fast_scan_until, state.next_scan = t + 3.0, 0.0
+            state.split_cast_until = t + 1.2    -- замах и превращение до появления панд
         end
         if ability ~= "" or id ~= "" then
             local line = string.format("other order: id='%s', order=%d, ability=%s", id, order, ability ~= "" and ability or "-")

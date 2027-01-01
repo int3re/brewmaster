@@ -74,6 +74,8 @@ return function(ctx)
                     end
                     wait_split = true
                 end
+            elseif id == "Liquid Courage" then
+                if not silenced and not stealth and guarded("courage", ctx.courage, hero, target, t, false) then return end
             elseif id == "Primal Split" then
                 if allowed(AB.split) and not silenced and not stealth and not (wait_split and ui.split_wait:Get())
                     and split_wanted(hero, target, my_pos, dist) then
@@ -81,7 +83,7 @@ return function(ctx)
                     if ult then
                         Ability.CastNoTarget(ult, false, false, false, ORDER_ID)
                         state.busy_until = t + Ability.GetCastPoint(ult, true) + 0.1
-                        state.fast_scan_until = t + 3.0
+                        state.fast_scan_until, state.split_cast_until = t + 3.0, state.busy_until + 0.6
                         order_done(t)
                         return
                     end

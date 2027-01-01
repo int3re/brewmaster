@@ -235,6 +235,7 @@ return function(ctx)
         if #slots == 0 then return nil, "HUD list has no visible slots" end
         local unit = panel_unit(player)
         local owner = unit and panel_owner(unit, hero) or nil
+        local shard = NPC.HasShard(hero)
         if unit and not owner then return {}, "HUD, foreign unit" end
 
         ---@type PanelCell[]
@@ -242,7 +243,8 @@ return function(ctx)
         -- 1) по адресу картинки
         for _, slot in ipairs(slots) do
             for _, toggle in ipairs(TOGGLES) do
-                if (not owner or toggle.unit == owner) and src_has(slot.src, toggle.ability) then
+                if (not owner or toggle.unit == owner) and (toggle.ability ~= AB.courage or shard)
+                    and src_has(slot.src, toggle.ability) then
                     cells[#cells + 1] = { toggle = toggle, x = slot.x, y = slot.y, w = slot.w, h = slot.h, icon = false }
                     break
                 end
@@ -259,7 +261,7 @@ return function(ctx)
         end
         for i, slot in ipairs(slots) do
             local toggle = TOGGLE_BY_ABILITY[names[i]]
-            if toggle then
+            if toggle and (toggle.ability ~= AB.courage or shard) then
                 cells[#cells + 1] = { toggle = toggle, x = slot.x, y = slot.y, w = slot.w, h = slot.h, icon = false }
             end
         end
@@ -269,14 +271,17 @@ return function(ctx)
     ---Отдельная полоса значков в нижней части экрана: способности героя (вне Primal Split) и живых брюлингов.
     ---@param screen Vec2
     ---@return PanelCell[]
-    local function strip_cells(screen)
+    ---@param hero CHero
+    local function strip_cells(screen, hero)
         ---@type table<string, boolean>
         local kinds = { hero = not state.split_active }
         for _, brewling in ipairs(state.brewlings) do kinds[brewling.kind] = true end
         ---@type AbilityToggle[]
         local list = {}
         for _, toggle in ipairs(TOGGLES) do
-            if kinds[toggle.unit] then list[#list + 1] = toggle end
+            if kinds[toggle.unit] and (toggle.ability ~= AB.courage or NPC.HasShard(hero)) then
+                list[#list + 1] = toggle
+            end
         end
         local size = math.floor(40 * ui.pn_scale:Get() / 100)
         local gap = math.floor(size * 0.35)
@@ -302,7 +307,7 @@ return function(ctx)
             cells, how = hud_cells(hero, player, screen)
             if not cells then how = "strip, because " .. how end
         end
-        if not cells then cells = strip_cells(screen) end
+        if not cells then cells = strip_cells(screen, hero) end
         panel.cells = cells
         local key = how .. "/" .. #cells
         if not panel.logged[key] then
